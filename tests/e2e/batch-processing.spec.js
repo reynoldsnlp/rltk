@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, waitForSidePanelReady } = require('./test-helpers');
+const { waitForFixtureTabId, waitForSidePanelReady, openFixture, openSidePanel } = require('./test-helpers');
 
 test.describe.configure({ timeout: 180000 });
 
@@ -116,5 +116,22 @@ test.describe('Batch Processing for Long Pages', () => {
         // Enhance has returned. Wait for Enhance to finish (restore enabled) so teardown
         // doesn't close the tab mid-Enhance, which makes the side panel alert().
         await expect(sidePanelPage.locator('#restore-button')).toBeEnabled({ timeout: 15000 });
+    });
+
+    test('splits one huge block of <br>-separated lines into batches', async ({ page, browserContext, extensionId }, testInfo) => {
+        const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
+        // ~25 KB in a single block element: over twice the ~10 KB batch size.
+        await page.evaluate(() => {
+            document.getElementById('target').innerHTML = Array(1250).fill('Это тестовый текст.').join('<br>');
+        });
+        await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+
+        let progress;
+        await expect.poll(async () => {
+            progress = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+            return progress.rltkBatchCompleted;
+        }, { timeout: 120000 }).toBe('true');
+        expect(Number(progress.rltkBatchTotal)).toBeGreaterThan(1);
+        expect(Number(progress.rltkBatchFailed)).toBe(0);
     });
 });

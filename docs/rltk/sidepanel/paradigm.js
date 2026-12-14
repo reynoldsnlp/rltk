@@ -268,7 +268,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     return form;
                 }
                 if (matchResult.showSurface && !suppressSurfaceVariant) {
-                    return `${form}<br><span class="surface-variant rltk-paradigm-match" style="font-size: 0.8em; color: #666;">(${surfaceFormForDisplay})</span>`;
+                    return `${form}<br><span class="surface-variant rltk-paradigm-match" style="font-size: 0.8em; color: #666;">(${escapeHtml(surfaceFormForDisplay)})</span>`;
                 }
                 return `<span class="rltk-paradigm-match">${form}</span>`;
             }

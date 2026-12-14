@@ -108,10 +108,10 @@ Object.assign(RussianToolsSidePanel.prototype, {
             let tokenHtml = '';
             if (token.isError) {
                 // Store error data in a data attribute (JSON stringified)
-                const errData = JSON.stringify(token.errorData).replace(/"/g, '&quot;');
-                tokenHtml = `<a class="err" data-err="${errData}" data-index="${index}">${token.text}</a>`;
+                const errData = escapeHtml(JSON.stringify(token.errorData));
+                tokenHtml = `<a class="err" data-err="${errData}" data-index="${index}">${escapeHtml(token.text)}</a>`;
             } else {
-                tokenHtml = token.text;
+                tokenHtml = escapeHtml(token.text);
             }
 
             // Add space if not the first token and not a punctuation mark that attaches to left
@@ -168,7 +168,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         };
 
         let html = `<div class="error-header">
-            <span class="tag is-medium is-primary">${word}</span>
+            <span class="tag is-medium is-primary">${escapeHtml(word)}</span>
             <span class="does-not-exist">${l10n.does_not_exist}</span>
         </div>`;
 
@@ -185,19 +185,19 @@ Object.assign(RussianToolsSidePanel.prototype, {
         if (errorData && errorData.length > 0) {
             errorData.forEach(item => {
                 html += `<tr>
-                    <td><span class="lemma">${item.lemma}</span></td>
+                    <td><span class="lemma">${escapeHtml(item.lemma)}</span></td>
                     <td>`;
 
                 item.L2_error_tags.forEach(tag => {
                     const label = l10n.errors[tag] || tag;
-                    html += `<span class="tag is-clickable is-link is-medium is-rounded L2_err_tag" data-err-id="${tag}">${label}</span> `;
+                    html += `<span class="tag is-clickable is-link is-medium is-rounded L2_err_tag" data-err-id="${escapeHtml(tag)}">${escapeHtml(label)}</span> `;
                 });
 
                 html += `</td>
                     <td>
                         <button class="button is-info is-light spoiler-button">
                             <span class="icon"><i class="fas fa-eye-slash"></i></span>
-                            <span class="spoiler-content">${item.corrected}</span>
+                            <span class="spoiler-content">${escapeHtml(item.corrected)}</span>
                         </button>
                     </td>
                 </tr>`;
@@ -235,7 +235,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         });
 
         // Auto-select first error if only one reading and one error
-        if (errorData.length === 1 && errorData[0].L2_error_tags.length === 1) {
+        if (errorData?.length === 1 && errorData[0].L2_error_tags.length === 1) {
             const firstTag = detailsContainer.querySelector('.L2_err_tag');
             if (firstTag) firstTag.click();
         }

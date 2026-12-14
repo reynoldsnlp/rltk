@@ -44,7 +44,7 @@
     }
 
     function resetAnalysisIssueState() {
-        analysisIssueToken = Date.now();
+        analysisIssueToken += 1;
         analysisIssueSent = false;
         return analysisIssueToken;
     }
@@ -57,9 +57,10 @@
         return 'pipeline';
     }
 
-    function notifyAnalysisIssue(details, token = analysisIssueToken) {
+    function notifyAnalysisIssue(details, token) {
         if (!chrome.runtime?.id) return;
-        if (analysisIssueSent && token === analysisIssueToken) return;
+        // Report only the first issue of the current run (not of a superseded one).
+        if (token !== analysisIssueToken || analysisIssueSent) return;
         analysisIssueSent = true;
 
         const payload = {
@@ -468,9 +469,14 @@
                 const boundaryChanged = boundaryElement && boundaryElement !== lastBoundaryElement;
                 const wouldExceedThreshold = currentBatch.text.length + clippedText.length > BATCH_TEXT_THRESHOLD;
 
-                // Start new batch if we've crossed ANY boundary and have enough content,
-                // OR if we're about to exceed threshold at a boundary
-                const shouldStartNewBatch = currentBatch.text.length > 0 && boundaryChanged && wouldExceedThreshold;
+                // Start a new batch when we're about to exceed the threshold at a block
+                // boundary. A single huge block (a <pre>, or a <div> of <br>-separated
+                // lines) is split between its text nodes at a word break once it
+                // reaches twice the threshold. (One huge text node is not split.)
+                const atWordBreak = /\s$/.test(currentBatch.text) || /^\s/.test(clippedText);
+                const tooLong = currentBatch.text.length + clippedText.length > 2 * BATCH_TEXT_THRESHOLD;
+                const shouldStartNewBatch = currentBatch.text.length > 0 && wouldExceedThreshold &&
+                    (boundaryChanged || (tooLong && atWordBreak));
 
                 if (shouldStartNewBatch) {
                     // Finalize current batch if it has Cyrillic content
@@ -870,9 +876,57 @@
     }
 
     /**
-     * Cleans up all extension-injected elements and styles.
+     * Character offset of a selection boundary in the body's text as it reads
+     * after cleanup(): each span counts as its original (e.g. unstressed) text,
+     * and a boundary inside a span moves to the span's edge (the whole word).
+     */
+    function restoredTextOffset(node, offset, isEnd) {
+        const range = document.createRange();
+        range.setStart(document.body, 0);
+        const span = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.ʁ');
+        if (!span) range.setEnd(node, offset);
+        else if (isEnd) range.setEndAfter(span);
+        else range.setEndBefore(span);
+        let length = range.toString().length;
+        document.querySelectorAll('.ʁ').forEach(s => {
+            if (range.intersectsNode(s)) length += (s.dataset.originalText || s.textContent).length - s.textContent.length;
+        });
+        return length;
+    }
+
+    /** Range covering body-text characters [start, end), or null if out of bounds. */
+    function rangeFromTextOffsets(start, end) {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let pos = 0;
+        let startSet = false;
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const next = pos + node.nodeValue.length;
+            if (!startSet && start <= next) {
+                range.setStart(node, start - pos);
+                startSet = true;
+            }
+            if (startSet && end <= next) {
+                range.setEnd(node, end - pos);
+                return range;
+            }
+            pos = next;
+        }
+        return null;
+    }
+
+    /**
+     * Cleans up all extension-injected elements and styles. The user's text
+     * selection survives (selection-only analysis restores the page first).
      */
     function cleanup() {
+        const selected = document.querySelector('.ʁ') && getSelectionRangeIfAny();
+        const selectedOffsets = selected && document.body.contains(selected.commonAncestorContainer)
+            ? [restoredTextOffset(selected.startContainer, selected.startOffset, false),
+                restoredTextOffset(selected.endContainer, selected.endOffset, true)]
+            : null;
+
         // Stop any in-flight enhance run from wrapping more spans
         enhanceAbortToken += 1;
 
@@ -902,6 +956,11 @@
                 parent.normalize();
             }
         });
+        const reselected = selectedOffsets && rangeFromTextOffsets(...selectedOffsets);
+        if (reselected) {
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(reselected);
+        }
 
         lastEnhancementTextHash = null;
 
@@ -952,7 +1011,7 @@
             if (!window.RootsSummaryUtils || typeof window.RootsSummaryUtils.getSummary !== 'function') return;
             const summary = window.RootsSummaryUtils.getSummary();
             try {
-                chrome.runtime.sendMessage({ action: 'roots_summary', summary });
+                chrome.runtime.sendMessage({ action: 'roots_summary', summary }).catch(() => {});
             } catch (e) {
                 // Ignore messaging errors
             }
@@ -1016,9 +1075,17 @@
                 // Frequency distribution of Cyrillic-word tokens the analyzer could not
                 // lemmatize (only "?" readings), keyed by lowercased, unstressed surface form.
                 const failed = new Map();
+                // Fragments of a word split across text nodes share its ʁ<index> class.
+                const countedWords = new Set();
 
                 spans.forEach((span) => {
-                    const surface = (span.textContent || '').trim();
+                    // A word split across text nodes has a span per fragment; count it once.
+                    if (span.dataset.tokenText !== undefined) {
+                        const word = span.className.match(/ʁ\d+/)?.[0];
+                        if (countedWords.has(word)) return;
+                        countedWords.add(word);
+                    }
+                    const surface = (span.dataset.tokenText || span.textContent || '').trim();
                     let candidates = [];
                     const readingsRaw = span.getAttribute('data-readings');
                     if (readingsRaw) {
@@ -1104,6 +1171,10 @@
                     const selectionOnly = request.selectionOnly === true;
                     const selectionRange = selectionOnly ? getSelectionRangeIfAny() : null;
                     const rangeForUse = selectionOnly ? selectionRange : null;
+                    if (selectionOnly && !selectionRange) {
+                        sendResponse({ success: false, error: 'No text is selected.' });
+                        return false;
+                    }
 
                     // Validate the topic before any processing (any filter is valid: see matchesFilters)
                     if (!window.FilterFuncs || !window.FilterFuncs[selections.topic]) {
@@ -1222,6 +1293,12 @@
                                 }
                                 let successfulBatches = 0;
                                 let failedBatches = 0;
+                                // Move the global cohort index past a batch (an estimate when it
+                                // failed) and record the advance, so a resume continues after it.
+                                const advanceCohortIndex = (batchIndex, count) => {
+                                    cohortIndexOffset += count;
+                                    cohortCounts[batchIndex] = count;
+                                };
 
                                 for (let batchIndex = resumeFromBatch; batchIndex < batches.length; batchIndex++) {
                                     if (isEnhanceAborted(abortToken)) break;
@@ -1261,9 +1338,8 @@
                                             try {
                                                 if (isEnhanceAborted(abortToken)) break;
                                                 const { cohortsProcessed, tokensHighlighted } = highlightBatch(batch, response.data, activity, nodeFilter, cohortIndexOffset);
-                                                cohortIndexOffset += cohortsProcessed;
+                                                advanceCohortIndex(batchIndex, cohortsProcessed);
                                                 if (isReadingTutor) {
-                                                    cohortCounts[batchIndex] = cohortsProcessed;
                                                     tokenCounts[batchIndex] = tokensHighlighted;
                                                     updateReadingTutorTokenCount();
                                                 }
@@ -1276,7 +1352,7 @@
                                                 batchProgress.failed = failedBatches;
                                                 batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
                                                 updateBatchProgressAttributes(batchProgress);
-                                                cohortIndexOffset += Math.floor(batch.text.length / 5);
+                                                advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
                                             }
                                         } else {
                                             console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} analysis failed:`, response.error);
@@ -1290,7 +1366,7 @@
                                             batchProgress.failed = failedBatches;
                                             batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
                                             updateBatchProgressAttributes(batchProgress);
-                                            cohortIndexOffset += Math.floor(batch.text.length / 5);
+                                            advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
                                         }
                                     } catch (batchError) {
                                         console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} unexpected error:`, batchError.message);
@@ -1298,7 +1374,7 @@
                                         batchProgress.failed = failedBatches;
                                         batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
                                         updateBatchProgressAttributes(batchProgress);
-                                        cohortIndexOffset += Math.floor(batch.text.length / 5);
+                                        advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
                                     }
 
                                 }
@@ -1461,34 +1537,6 @@
                     document.head.appendChild(style);
                 }
                 sendResponse({ success: true });
-                break;
-            }
-
-            case 'get_selection_text':
-                sendResponse({ success: true, text: window.getSelection().toString() });
-                break;
-
-            case 'select_text': {
-                const selText = request.text;
-                if (!selText) { sendResponse({ success: false }); break; }
-                document.body.normalize();
-                const selWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-                let selFound = false;
-                while (selWalker.nextNode()) {
-                    const node = selWalker.currentNode;
-                    const idx = node.nodeValue.indexOf(selText);
-                    if (idx !== -1) {
-                        const range = document.createRange();
-                        range.setStart(node, idx);
-                        range.setEnd(node, idx + selText.length);
-                        window.getSelection().removeAllRanges();
-                        window.getSelection().addRange(range);
-                        document.dispatchEvent(new Event('selectionchange'));
-                        selFound = true;
-                        break;
-                    }
-                }
-                sendResponse({ success: selFound });
                 break;
             }
 
@@ -1997,7 +2045,8 @@
     function installYouTubeTranscriptGuards() {
         const root = findYouTubeTranscriptRoot();
         if (!root) {
-            if (!document.__rltkTranscriptRootObserver) {
+            // Wait for a transcript to appear only on YouTube itself.
+            if (/(^|\.)youtube\.com$/.test(location.hostname) && !document.__rltkTranscriptRootObserver) {
                 const observer = new MutationObserver(() => {
                     const found = findYouTubeTranscriptRoot();
                     if (found) {

@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, waitForSidePanelReady, waitForReadingTutorSettled } = require('./test-helpers');
+const { waitForFixtureTabId, waitForSidePanelReady, waitForReadingTutorSettled, openFixture, openSidePanel } = require('./test-helpers');
 
 test.describe('Reading Tutor vocabulary', () => {
   test.beforeEach(async ({ serviceWorker, browserContext }) => {
@@ -410,5 +410,16 @@ test.describe('Reading Tutor vocabulary', () => {
     expect(ankiFields).toHaveLength(3);
     expect(ankiFields[1]).toContain('say &quot;hi&quot; now &lt;b&gt;');
     expect(ankiFields[2]).toBe('RLTK proper_noun');
+  });
+
+  test('counts a word split across text nodes once', async ({ page, browserContext, extensionId }, testInfo) => {
+    // Every character is its own text node, so each word becomes several fragment spans.
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-split-spans.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+
+    await sidePanelPage.click('.sub-tab-button[data-subtab="vocabulary"]');
+    // "Я часто покупаю свежие овощи у этого продавца." has 8 words.
+    await expect(sidePanelPage.locator('#vocabulary-summary')).toContainText('Document length: 8 words', { timeout: 20000 });
   });
 });

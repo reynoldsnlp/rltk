@@ -164,6 +164,32 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ Lifecycle races made deterministic (`lifecycle-races.spec.js` and others)
+Product fixes for several races, each with a test that failed before the fix. None
+of them waits on timing. Each holds one step instead:
+- **Gate a background message:** wrap `chrome.runtime.sendMessage` in the service
+  worker (`serviceWorker.evaluate`) to fail or hold a `morph_analysis`, and restore
+  it in `finally`. The worker is shared by the whole Playwright worker, so a leaked
+  wrapper would break later tests.
+- **Gate a side-panel message:** wrap `chrome.runtime.sendMessage` in the side panel
+  page to hold the first word's `generate` replies (`reading-tutor-click-switch`).
+- **Fake the debounce timer:** an init script captures `setTimeout(fn, 200)` so the
+  test decides when the tab-state save fires (`a pending debounced save…`).
+- **Slow-enhance hook:** a 3 s single-batch delay keeps a superseded reading tutor
+  activation in flight while the next one starts.
+Two rapid word clicks used to render both words (first word last). That is the
+likely cause of the leftover second table in the pronoun `Prep` test below, which is
+now fixed in the product. Enhance on a tab that has closed now ends quietly instead
+of `alert()`ing. That alert was the dialog in the batch-processing teardown race below.
+
+### 🔬 *"switches to Translations and tables from any other sub-tab"* (`reading-tutor-click-switch`)
+Known flake: `big` is sometimes not `ʁ-highlighted`. Measured 3/24 on the code
+before the lifecycle fixes and 1/12 after (`--repeat-each`, 4 workers), with the
+same assertion failing. So it is pre-existing and was not fixed by them. Not yet
+attempted. Unconfirmed hypothesis: the `clear_reading_tutor_selection` that the
+Grammar highlighter switch sends after its awaits reaches the page after the click
+on `big`.
+
 ### ✅ *"pronoun paradigms label the prepositional case "Prep""*: read only this lemma's group, atomically
 Failed ~1 in 4 combined runs with 2 `Prep` tooltips instead of 1. It read the
 *first* `.lemma-group .paradigm-table` in the panel and counted tooltips panel-wide,

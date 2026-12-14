@@ -41,4 +41,43 @@ test.describe('Reading Tutor token click', () => {
     await expect(big).toHaveClass(/ʁ-highlighted/);
     await expect(book).not.toHaveClass(/ʁ-highlighted/);
   });
+
+  test('a newer word click supersedes a slower earlier one', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'comprehensive-pos.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
+    const results = sidePanelPage.locator('#reading-tutor-results');
+
+    // Hold the stressed-lemma lookups of the first word until the test releases them.
+    await sidePanelPage.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      window.__hold = true;
+      window.__held = [];
+      window.__release = async () => {
+        await Promise.all(window.__held);
+        release();
+        // The held word's rendering continues in promise jobs only; let it run.
+        await new Promise(resolve => setTimeout(resolve, 0));
+      };
+      chrome.runtime.sendMessage = (message, ...rest) => {
+        const response = send(message, ...rest);
+        if (!window.__hold || message?.action !== 'generate' || !message.useStress) return response;
+        window.__held.push(response);
+        return response.then(value => gate.then(() => value));
+      };
+    });
+
+    await page.locator('#noun-book .ʁ-reading-tutor').first().click();
+    await sidePanelPage.waitForFunction(() => window.__held.length > 0);
+    await sidePanelPage.evaluate(() => { window.__hold = false; });
+    await page.locator('#adj-big .ʁ-reading-tutor').first().click();
+    await expect(results).toContainText('big, large', { timeout: 20000 });
+
+    await sidePanelPage.evaluate(() => window.__release());
+    expect(await results.locator('.word-analysis').count()).toBe(1);
+    await expect(results).not.toContainText('book, volume');
+  });
 });

@@ -281,6 +281,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
     async loadTabState(tabId) {
         try {
             const key = `tabState_${tabId}`;
+            // The panel still shows the previous tab's state: no saves until applied.
+            this.isApplyingTabState = true;
             const result = await chrome.storage.session.get(key);
 
             if (result[key]) {
@@ -301,6 +303,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 await this.saveTabState(tabId);
             }
         } catch (error) {
+            this.isApplyingTabState = false;
             console.error('Error loading tab state:', error);
         }
     },

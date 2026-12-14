@@ -10,6 +10,12 @@
  * 5. Handling permission requests and access checks.
  */
 
+/** Escapes text (page, user, or error text) for interpolation into HTML. */
+function escapeHtml(text) {
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 class RussianToolsSidePanel {
     constructor() {
         this.isProcessing = false;
@@ -21,6 +27,7 @@ class RussianToolsSidePanel {
         this.readingTutorInstructionsDismissed = false;
         this.lastReadingTutorSelectionIndex = null;
         this.lastReadingTutorSelectionData = null;
+        this.readingTutorSelectionToken = 0;
         this.lastEnhancement = null;
         this.minDistanceKey = 'rltk_token_selector_minDistance';
         this.defaultMinDistance = 5;
@@ -473,7 +480,7 @@ class RussianToolsSidePanel {
     async getActiveTabId() {
         if (this.debugTabId) return this.debugTabId;
 
-        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
         return tabs.length > 0 ? tabs[0].id : null;
     }
 
@@ -520,7 +527,7 @@ class RussianToolsSidePanel {
         if (this.debugTabId) {
             tabs = [{ id: this.debugTabId }];
         } else {
-            tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+            tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
         }
 
         if (tabs.length > 0) {
@@ -588,6 +595,9 @@ class RussianToolsSidePanel {
 
     async handleTabActivated(activeInfo) {
         const token = ++this.tabSwitchToken;
+        // A pending debounced save would resolve the tab id after the switch and
+        // write this tab's state into the new tab's key; the switch saves it below.
+        clearTimeout(this.saveStateTimer);
         // Update modal state immediately to avoid lag during long-running work.
         this.applyCachedAccessState(activeInfo.tabId);
         // The onActivated listener does not await this method, so tab activation never
@@ -621,7 +631,8 @@ class RussianToolsSidePanel {
      */
     async checkAccess(tabId) {
         if (!this.isActiveTab(tabId)) return;
-        const isChromeTab = async () => this.isChromeRestrictedUrl((await chrome.tabs.get(tabId))?.url);
+        // The tab may have closed; chrome.tabs.get then rejects.
+        const isChromeTab = async () => this.isChromeRestrictedUrl((await chrome.tabs.get(tabId).catch(() => null))?.url);
         try {
             if (await isChromeTab()) {
                 this.setAccess(tabId, 'chrome');
@@ -1123,8 +1134,8 @@ class RussianToolsSidePanel {
                     tabId: targetTabId
                 });
 
-                if (!response.success) {
-                    throw new Error(response.error || 'Enhancement failed');
+                if (!response?.success) {
+                    throw new Error(response?.error || 'Enhancement failed');
                 }
 
                 // Enhancement completed successfully
@@ -1139,6 +1150,13 @@ class RussianToolsSidePanel {
 
             } catch (error) {
                 let errorMessage = (error && error.message) ? error.message : String(error);
+
+                // The tab closed while enhancing: nothing to report.
+                if (!await chrome.tabs.get(targetTabId).catch(() => null)) {
+                    console.log(`Enhance stopped: tab ${targetTabId} was closed.`);
+                    this.setInitialState();
+                    return;
+                }
 
                 if (errorMessage.includes("Extension manifest must request permission")) {
                     // Try to request permission dynamically
@@ -1479,6 +1497,11 @@ ${errorMessage}`);
         if (targetTabId) {
             const existingCount = await this.fetchReadingTutorStatus(targetTabId);
             if (!force && existingCount && existingCount > 0) {
+                // A superseded activation leaves its processing state to us.
+                if (this.processingContext === 'reading-tutor') {
+                    this.isProcessing = false;
+                    this.processingContext = null;
+                }
                 this.setReadingTutorDirty(false);
                 await this.ackReadingTutorRefresh(targetTabId);
                 await this.sendReadingTutorWatch(true, targetTabId);
@@ -1487,23 +1510,9 @@ ${errorMessage}`);
             }
         }
 
-        // 1. Restore page to clear any existing activity
+        // 1. Restore page to clear any existing activity (the page keeps the selection)
         if (!resume) {
-            let savedSelectionText = null;
-            if (selectionOnly) {
-                const saveTabId = this.debugTabId || this.currentTabId;
-                if (saveTabId) {
-                    const selResp = await this.quietSend(saveTabId, { action: 'get_selection_text' });
-                    if (selResp?.text?.trim()) savedSelectionText = selResp.text.trim();
-                }
-            }
             await this.restorePage();
-            if (savedSelectionText) {
-                const restoreTabId = this.debugTabId || this.currentTabId;
-                if (restoreTabId) {
-                    await this.quietSend(restoreTabId, { action: 'select_text', text: savedSelectionText });
-                }
-            }
         }
 
         if (this.currentTab !== 'reading-tutor' || activationToken !== this.readingTutorActivationToken) return;
@@ -1535,8 +1544,8 @@ ${errorMessage}`);
                 resumeFromBatch: resume ? resumeFromBatch : undefined
             });
 
-            if (!response.success) {
-                throw new Error(response.error);
+            if (!response?.success) {
+                throw new Error(response?.error);
             }
 
             const batching = response.data?.batching;
@@ -1576,6 +1585,8 @@ ${errorMessage}`);
             await this.ackReadingTutorRefresh(targetTabId);
             await this.sendReadingTutorWatch(true, targetTabId);
         } catch (error) {
+            // A newer activation (or a tab switch) owns the UI now.
+            if (this.isStaleActivation(activationToken)) return;
             this.pendingSelectionAnalysis = false;
             const errorMessage = (error && error.message) ? error.message : String(error);
             if (!this.isAccessErrorMessage(errorMessage)) {
@@ -1599,9 +1610,9 @@ ${errorMessage}`);
             }
             const friendlyMessage = this.getLanguageProcessingErrorMessage(errorMessage);
             const displayMessage = friendlyMessage || `Failed to activate: ${errorMessage}`;
-            if (container) container.innerHTML = `<div class="error">${displayMessage}</div>`;
+            if (container) container.innerHTML = `<div class="error">${escapeHtml(displayMessage)}</div>`;
         } finally {
-            if (!keepProcessingForBatches && !this.readingTutorBatchInProgress) {
+            if (!keepProcessingForBatches && !this.readingTutorBatchInProgress && !this.isStaleActivation(activationToken)) {
                 this.isProcessing = false;
                 if (this.processingContext === 'reading-tutor') {
                     this.processingContext = null;

@@ -5,6 +5,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         this.lastReadingTutorSelectionIndex = null;
         this.lastReadingTutorSelectionData = null;
         this.lastReadingTutorSelectionHash = null;
+        this.readingTutorSelectionToken++; // drop in-flight word lookups
 
         const container = document.getElementById('reading-tutor-results');
         if (container) container.innerHTML = '';
@@ -142,6 +143,9 @@ Object.assign(RussianToolsSidePanel.prototype, {
     },
 
     async handleReadingTutorSelection(data) {
+        // A newer selection supersedes this one: bail after each await once stale.
+        const token = ++this.readingTutorSelectionToken;
+        const isStale = () => token !== this.readingTutorSelectionToken;
         if (data.text === null && data.cohort === null) {
             this.clearReadingTutorSelectionState({ showInstructions: true });
             return;
@@ -156,6 +160,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             await this.syncReadingTutorHash();
             currentHash = this.readingTutorRestoreHash || null;
         }
+        if (isStale()) return;
         this.lastReadingTutorSelectionHash = currentHash || null;
 
         // Store the data for restoration
@@ -182,8 +187,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     // Out-of-vocabulary token: re-analyzing the same word would only
                     // repeat the "unknown" result, so show a short explanation
                     // instead of an empty (or "?"-tagged) analysis.
-                    const token = (data.cohort && data.cohort.w) || data.text || '';
-                    this.renderReadingTutorNotFound(container, token);
+                    const word = (data.cohort && data.cohort.w) || data.text || '';
+                    this.renderReadingTutorNotFound(container, word);
                     this.clearAnalysisWarning();
                     return;
                 }
@@ -196,15 +201,17 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     action: 'morph_analysis',
                     text: text
                 });
+                if (isStale()) return;
 
-                if (!analysisResponse.success) {
+                if (!analysisResponse?.success) {
                     const sourceUrl = await this.getCurrentTabUrl();
+                    if (isStale()) return;
                     this.setAnalysisWarning({
-                        message: analysisResponse.error,
-                        errorMessage: analysisResponse.error,
+                        message: analysisResponse?.error,
+                        errorMessage: analysisResponse?.error,
                         sourceUrl
                     });
-                    container.innerHTML = `<div class="error">Analysis failed: ${analysisResponse.error}</div>`;
+                    container.innerHTML = `<div class="error">Analysis failed: ${escapeHtml(analysisResponse?.error)}</div>`;
                     return;
                 }
                 const warnings = analysisResponse.data && Array.isArray(analysisResponse.data.warnings)
@@ -292,7 +299,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                                 input: input,
                                 useStress: true
                             });
-                            if (response.success && response.data && response.data.length > 0) {
+                            if (response?.success && response.data && response.data.length > 0) {
                                 stressedLemma = response.data[0];
                             }
                          } catch (e) {
@@ -301,6 +308,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     }
                     return { ...r, stressedLemma, originalLemma: lemma };
                 }));
+                if (isStale()) return;
 
                 // Group readings by stressed lemma
                 const readingsByLemma = {};
@@ -575,7 +583,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             }
 
         } catch (error) {
-            container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            if (!isStale()) container.innerHTML = `<div class="error">Error: ${escapeHtml(error.message)}</div>`;
         }
     },
 

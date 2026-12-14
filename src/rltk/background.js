@@ -118,12 +118,23 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
+// In-flight injections by tab id, so simultaneous requests inject only once
+const pendingInjections = new Map();
+
 /**
  * Helper function to inject content scripts into a tab.
  * This is necessary because we don't use automatic content script injection
  * to avoid requesting broad host permissions.
  */
-async function ensureContentScriptLoaded(tabId) {
+function ensureContentScriptLoaded(tabId) {
+    if (!pendingInjections.has(tabId)) {
+        pendingInjections.set(tabId, injectContentScript(tabId)
+            .finally(() => pendingInjections.delete(tabId)));
+    }
+    return pendingInjections.get(tabId);
+}
+
+async function injectContentScript(tabId) {
     try {
         await chrome.tabs.sendMessage(tabId, { action: 'ping' });
     } catch (error) {

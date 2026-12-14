@@ -75,4 +75,41 @@ test.describe('Writing Tutor (L2)', () => {
     expect((await explanation.textContent()).trim().length).toBeGreaterThan(50);
     expect(remoteRequests).toEqual([]);
   });
+
+  test('shows analyzed text and error details literally, not as HTML', async ({ page, browserContext, extensionId }, testInfo) => {
+    const baseURL = testInfo.project.use.baseURL;
+    const fixtureUrl = `${baseURL}/tests/fixtures/nouns.html`;
+    await page.goto(fixtureUrl);
+    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+
+    // Return a fixed analysis whose tokens and error details contain markup.
+    await sidePanelPage.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (message, ...rest) => (message?.action === 'analyze_l2'
+        ? Promise.resolve({
+          success: true,
+          data: [
+            { text: '<b>x</b>', isError: true, errorData: [{ lemma: '<i>y</i>', L2_error_tags: ['a2o', 'NoSS'], corrected: '<u>z</u>' }] },
+            { text: '<b>w</b>', isError: false }
+          ]
+        })
+        : send(message, ...rest));
+    });
+
+    await sidePanelPage.click('.tab-button[data-tab="writing"]');
+    await sidePanelPage.fill('#writing-input', '<b>x</b> <b>w</b>');
+    await sidePanelPage.click('#writing-analyze-button');
+
+    const results = sidePanelPage.locator('#writing-results');
+    await expect(results).toHaveText('<b>x</b> <b>w</b>');
+    await expect(results.locator('b')).toHaveCount(0);
+
+    await results.locator('.err').click();
+    const details = sidePanelPage.locator('#writing-details');
+    await expect(details).toContainText('<b>x</b>');
+    await expect(details).toContainText('<i>y</i>');
+    await expect(details).toContainText('<u>z</u>');
+    await expect(details.locator('b, i:not(.fas), u')).toHaveCount(0);
+  });
 });

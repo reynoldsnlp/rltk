@@ -227,4 +227,29 @@ test.describe('Reading Tutor selection analysis', () => {
     await expect(refreshButton).toHaveAttribute('aria-label', 'Force re-analysis of page', { timeout: 15000 });
     await expect(sidePanelPage.locator('#reading-tutor-selection-badge')).not.toHaveClass(/visible/);
   });
+
+  test('play analyzes a selection that spans inline markup', async ({ page, browserContext, extensionId }, testInfo) => {
+    const fixtureUrl = `${testInfo.project.use.baseURL}/tests/fixtures/reading-tutor-mutation.html`;
+    await page.goto(fixtureUrl);
+    await page.bringToFront();
+    // The selection will cross the <b> element (several text nodes).
+    await page.evaluate(() => {
+      document.getElementById('target').innerHTML = 'Это <b>тестовый</b> текст.';
+    });
+    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+    const sidePanelPage = await openReadingTutor(browserContext, extensionId, tabId);
+    await waitForAnalysis(page, sidePanelPage);
+
+    await selectSpanTextOnPage(page, 'тестовый', 'текст');
+    const refreshButton = sidePanelPage.locator('#reading-tutor-refresh');
+    await expect(refreshButton).toHaveAttribute('aria-label', 'Analyze selected text only', { timeout: 5000 });
+    await refreshButton.click();
+
+    // Selection analysis finished (X shown): only the selected words have spans.
+    await expect(refreshButton).toHaveAttribute('aria-label', 'Re-analyze full page', { timeout: 60000 });
+    const spanTexts = await page.evaluate(() => Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
+      .map(s => s.dataset.originalText));
+    expect(spanTexts).toEqual(expect.arrayContaining(['тестовый', 'текст']));
+    expect(spanTexts).not.toContain('Это');
+  });
 });
