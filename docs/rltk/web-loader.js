@@ -22,5 +22,6 @@
             : /sidepanel\.html$/.test(path) ? 'sidepanel'
             : 'content';
     document.write('<script src="../web/config.js"><\/script>');
+    document.write('<script src="utils/routes.js"><\/script>');
     document.write('<script src="../web/chrome-shim.js?ctx=' + ctx + '"><\/script>');
 })();

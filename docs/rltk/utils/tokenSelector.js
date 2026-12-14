@@ -6,7 +6,7 @@
  * and to provide a balanced exercise.
  * It supports:
  * 1. A configurable minimum distance between selected tokens.
- * 2. Persistence of settings.
+ * 2. Following the saved setting (the side panel saves it in chrome.storage.local).
  */
 
 (function() {
@@ -15,26 +15,9 @@
 	// Create global namespace if missing
 	window.RLTKUtils = window.RLTKUtils || {};
 
-	// Storage key, and the largest and default minimum distance
+	// Storage key (shared with the side panel), and the default until it loads
 	const STORAGE_KEY = 'rltk_token_selector_minDistance';
-	const MAX_MIN_DISTANCE = 10;
 	const DEFAULT_MIN_DISTANCE = 5;
-
-	// Load saved value or default
-	function loadMinDistance() {
-		const raw = localStorage.getItem(STORAGE_KEY);
-		const parsed = raw !== null ? Number(raw) : NaN;
-		if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_MIN_DISTANCE;
-		return Math.round(Math.min(parsed, MAX_MIN_DISTANCE));
-	}
-
-	function saveMinDistance(value) {
-		const v = Math.max(0, Math.round(value));
-		localStorage.setItem(STORAGE_KEY, String(v));
-		if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-			chrome.storage.local.set({ [STORAGE_KEY]: v });
-		}
-	}
 
 	/**
 	 * TokenSelector implementation
@@ -42,7 +25,7 @@
 	 */
 	const TokenSelector = {
 		lastSelectedIndex: -1,
-		minDistance: loadMinDistance(),
+		minDistance: DEFAULT_MIN_DISTANCE,
 
 		/**
 		 * Determines if a token at the given index should be selected.
@@ -79,30 +62,27 @@
 			this.lastSelectedIndex = -1;
 		},
 
-		// API to set minDistance (and persist)
+		// The side panel pushes its value here (and saves it itself)
 		setMinDistance(n) {
 			this.minDistance = Math.max(0, Math.round(n));
-			saveMinDistance(this.minDistance);
 		}
 	};
 
 	// Expose
 	window.RLTKUtils.TokenSelector = TokenSelector;
 
-	// Pull latest stored value from extension storage (async) to respect Options page settings.
-	if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-		chrome.storage.local.get([STORAGE_KEY], (res) => {
-			const val = res && res[STORAGE_KEY];
-			if (val !== undefined && val !== null) {
-				TokenSelector.setMinDistance(Number(val));
-			}
-		});
+	// Follow the saved value
+	chrome.storage.local.get([STORAGE_KEY], (res) => {
+		const val = res && res[STORAGE_KEY];
+		if (val !== undefined && val !== null) {
+			TokenSelector.setMinDistance(Number(val));
+		}
+	});
 
-		chrome.storage.onChanged.addListener((changes, areaName) => {
-			if (areaName !== 'local') return;
-			if (changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue !== undefined) {
-				TokenSelector.minDistance = Math.max(0, Math.round(Number(changes[STORAGE_KEY].newValue)));
-			}
-		});
-	}
+	chrome.storage.onChanged.addListener((changes, areaName) => {
+		if (areaName !== 'local') return;
+		if (changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue !== undefined) {
+			TokenSelector.setMinDistance(Number(changes[STORAGE_KEY].newValue));
+		}
+	});
 })();

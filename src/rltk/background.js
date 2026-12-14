@@ -12,29 +12,10 @@
 const annotatedTabs = new Set();
 const activeSidePanelPorts = new Set();
 
-const CONTENT_SCRIPT_FILES = [
-    'rltk/utils/misc.js',
-    'rltk/utils/tokenSelector.js',
-    'rltk/activities.js',
-    'rltk/topics/adjectives.js',
-    'rltk/topics/aspects.js',
-    'rltk/topics/reading-tutor.js',
-    'rltk/topics/gerunds.js',
-    'rltk/topics/nouns.js',
-    'rltk/topics/participles.js',
-    'rltk/topics/phonetics.js',
-    'rltk/topics/prepositions.js',
-    'rltk/topics/roots.js',
-    'rltk/topics/stress.js',
-    'rltk/topics/verbs.js',
-    'rltk/content.js'
-];
-
-// Side panel requests that are forwarded to the tab's content script
-const CONTENT_SCRIPT_ACTIONS = new Set([
-    'enhance', 'abort', 'restore', 'get_status',
-    'get_reading_tutor_status', 'get_reading_tutor_restore_hash', 'get_text_hash'
-]);
+importScripts('utils/routes.js');
+const CONTENT_SCRIPT_FILES = RLTK_ROUTES.CONTENT_SCRIPT_FILES.map(file => 'rltk/' + file);
+const OFFSCREEN_ACTIONS = new Set(RLTK_ROUTES.OFFSCREEN_ACTIONS);
+const CONTENT_SCRIPT_ACTIONS = new Set(RLTK_ROUTES.CONTENT_SCRIPT_ACTIONS);
 
 function isAccessErrorMessage(message) {
     if (!message) return false;
@@ -163,7 +144,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.target === 'offscreen') return;
 
     // Forward analysis/generation/model requests to the offscreen document
-    if (['morph_analysis', 'generate', 'get_model_data', 'analyze_l2'].includes(request.action)) {
+    if (OFFSCREEN_ACTIONS.has(request.action)) {
         (async () => {
             try {
                 await createOffscreenDocument();

@@ -27,7 +27,7 @@ rule something out.
 ## Companion-website tests (the exception to everything below)
 
 Most of the suite drives the **extension** (unpacked `src/`, `chrome-extension://`
-pages). Three specs instead test the **companion website** (`docs/index.html` +
+pages). Five specs instead test the **companion website** (`docs/index.html` +
 `docs/web/*`), which runs the same code on a plain page via `chrome-shim.js`:
 
 - `website-model-loading.spec.js` — the model-download status UI. Intercepts
@@ -43,11 +43,37 @@ pages). Three specs instead test the **companion website** (`docs/index.html` +
   over the shim bus (`window.__RLTK_BUS__.dispatch('offscreen', …)`). Covers CG3
   applicator reuse, recovery after a CG3 memory trap, and model-load retry
   (a `page.route()` that fails one model fetch once). Fast: no extension, no UI.
+- `website-dev-mode.spec.js` — `?dev=true` shows the side panel's dev-only
+  features (models failed on purpose).
+- `website-shim.spec.js` — the shim itself (models failed on purpose): no
+  listeners survive from replaced frames, messages sent while a frame reloads
+  (or after "Refresh models") reach the new document, `storage.session`
+  semantics, and fast "Receiving end does not exist" failures with
+  `runtime.lastError`. To tell documents apart, compare a listener against a
+  frame realm's `Function` captured *before* navigation: `contentWindow` is a
+  WindowProxy that follows navigation, so `fn instanceof old.contentWindow.Function`
+  checks against the *new* document.
 - `website-helpers.js` — shared setup (`openWebsite`, `analyze`,
   `serveLocalModels`, `failAllModels`).
 
 These do **not** load the extension — they use the default `@playwright/test`
 `page`/`baseURL`, so they run headless and don't need the extension fixtures.
+
+### Packaging (`packaging.spec.js`)
+
+No browser: checks the store zip's file list (`scripts/package_files.py`): only
+tracked files plus the runtime models, and every file the extension loads by
+name (manifest, page scripts/styles, `importScripts`, content scripts). It
+fails while such a file is untracked. Also runs `scripts/prepare_store_manifest.py`
+on a copy of the manifest. Never run `build_zip.sh` from a test: it queries
+the Chrome Web Store.
+
+### Other extension specs worth knowing
+
+- `token-selector-storage.spec.js` — the density setting never touches the
+  page's localStorage, and activities work on a sandboxed page where it throws.
+- `web-accessible-resources.spec.js` — a local page can fetch a model from the
+  extension, another site (a `page.route`-served `https://example.com`) can't.
 
 ### Topic logic without the extension (`topic-logic.spec.js`)
 
@@ -172,6 +198,17 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### ✅ Website shim lifecycle and packaging fixes (2026-12-14)
+New specs `website-shim`, `token-selector-storage`, `web-accessible-resources`,
+`packaging`; each test failed with the product change reverted. Gotchas:
+- Playwright empties `test-results/` at the start of every run, so don't keep
+  anything there (e.g. backups of files reverted to check a test fails without
+  its fix).
+- A sandboxed page (`Content-Security-Policy: sandbox allow-scripts`, served
+  via `page.route`) has an opaque origin, so `localStorage` throws in content
+  scripts too. Overriding `localStorage` from the page doesn't reach the
+  content scripts' isolated world.
 
 ### 🔬 *"cloze rejects a wrong answer, and a right one moves to the next blank"* (`mc-cloze`)
 Failed once in a full-suite run (1 of 4 runs on 2026-12-14), during the topic-filter

@@ -15,25 +15,8 @@
 (function () {
     'use strict';
 
-    // The content-script bundle, in the SAME order as background.js
-    // (CONTENT_SCRIPT_FILES). Keep in sync if that list changes.
-    var CONTENT_SCRIPTS = [
-        'utils/misc.js',
-        'utils/tokenSelector.js',
-        'activities.js',
-        'topics/adjectives.js',
-        'topics/aspects.js',
-        'topics/reading-tutor.js',
-        'topics/gerunds.js',
-        'topics/nouns.js',
-        'topics/participles.js',
-        'topics/phonetics.js',
-        'topics/prepositions.js',
-        'topics/roots.js',
-        'topics/stress.js',
-        'topics/verbs.js',
-        'content.js'
-    ];
+    // The chrome.* shim's message bus (docs/web/chrome-shim.js, loaded first).
+    var bus = window.__RLTK_BUS__;
 
     // Resolve absolute bases from this script's own URL (docs/web/bootstrap.js).
     var bootstrapUrl = (document.currentScript && document.currentScript.src) || location.href;
@@ -63,9 +46,10 @@
         var headScripts =
             '<link rel="stylesheet" href="' + abs(rltkBase, 'content.css') + '">' +
             '<script src="' + abs(webBase, 'config.js') + '"></script>' +
+            '<script src="' + abs(rltkBase, 'utils/routes.js') + '"></script>' +
             '<script src="' + abs(webBase, 'chrome-shim.js') + '?ctx=content"></script>';
 
-        var bodyScripts = CONTENT_SCRIPTS.map(function (f) {
+        var bodyScripts = RLTK_ROUTES.CONTENT_SCRIPT_FILES.map(function (f) {
             return '<script src="' + abs(rltkBase, f) + '"></script>';
         }).join('\n');
 
@@ -73,15 +57,6 @@
             '<style>body{font-family:Georgia,serif;font-size:18px;line-height:1.8;margin:0;padding:24px;color:#1d2b36;}</style>' +
             headScripts +
             '</head><body>' + paragraphs + '\n' + bodyScripts + '</body></html>';
-    }
-
-    function frameLoaded(frame) {
-        return new Promise(function (resolve) {
-            frame.addEventListener('load', function onload() {
-                frame.removeEventListener('load', onload);
-                resolve();
-            });
-        });
     }
 
     // ---- Model-loading status UI --------------------------------------------
@@ -194,7 +169,7 @@
     function ensureOffscreen() {
         if (offscreenCreated) return;
         offscreenCreated = true;
-        offscreenFrame.src = abs(rltkBase, 'offscreen.html');
+        bus.loadFrame(offscreenFrame, 'offscreen', 'src', abs(rltkBase, 'offscreen.html'));
     }
     window.RLTK_ENSURE_OFFSCREEN = ensureOffscreen;
 
@@ -227,7 +202,7 @@
                 progress = {};
                 errored = false;
                 modelsReady = false;
-                try { offscreenFrame.src = 'about:blank'; } catch (e) {}
+                bus.loadFrame(offscreenFrame, 'offscreen', 'src', 'about:blank');
                 if (statusEl) {
                     showStatusRow();
                     if (barFillEl) barFillEl.style.width = '0%';
@@ -307,11 +282,10 @@
     }
 
     function rebuildReadingFrame(text) {
-        readingFrame.srcdoc = readingFrameSrcdoc(text);
-        return frameLoaded(readingFrame).then(function () {
+        return bus.loadFrame(readingFrame, 'content', 'srcdoc', readingFrameSrcdoc(text)).then(function () {
             // Mirror background.js post-injection signal so the side panel
             // re-checks access and re-activates the reading tutor.
-            try { chrome.runtime.sendMessage({ action: 'access_granted', tabId: 1 }); } catch (e) {}
+            try { chrome.runtime.sendMessage({ action: 'access_granted', tabId: bus.tabId }); } catch (e) {}
         });
     }
 

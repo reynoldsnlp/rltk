@@ -51,7 +51,9 @@
         "rltk/resources/models/*.cg3"
       ],
       "matches": [
-        "*://*/*"
+        "https://reynoldsnlp.github.io/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
       ]
     }
   ]

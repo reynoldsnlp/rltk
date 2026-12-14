@@ -33,7 +33,8 @@
     // installed side by side and either one satisfies the website:
     //   - the Chrome Web Store build (Google-assigned, stable), and
     //   - the unpacked dev build, whose ID is pinned by the manifest "key"
-    //     (src/manifest.json; stripped from the store zip by build_zip.sh).
+    //     (src/manifest.json; scripts/package_extension.sh strips it from the
+    //     store zip with scripts/prepare_store_manifest.py).
     // Whichever is installed serves the models; the other resolves to
     // chrome-extension://invalid/ and is skipped.
     var EXT_IDS = [

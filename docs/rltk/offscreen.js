@@ -139,25 +139,21 @@ function resolveModelUrls(path) {
 }
 
 /**
- * Emits a model-download progress event. No-op in the extension (no listener);
- * the website's status UI listens for `model_progress`.
+ * Tells the website's model-loading status UI about download progress or a
+ * failure. Only the website (which sets self.RLTK_RESOLVE_MODEL) listens, so
+ * the extension sends nothing.
  */
-function reportModelProgress(name, loaded, total) {
-    try {
-        const p = chrome.runtime.sendMessage({ action: 'model_progress', name, loaded, total });
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch (e) { /* no receiver — ignore */ }
+function reportModelStatus(message) {
+    if (typeof self.RLTK_RESOLVE_MODEL !== 'function') return;
+    chrome.runtime.sendMessage(message).catch(() => {});
 }
 
-/**
- * Emits a model-download failure event so the website's status UI can surface
- * it (instead of failing silently in the console). No-op in the extension.
- */
+function reportModelProgress(name, loaded, total) {
+    reportModelStatus({ action: 'model_progress', name, loaded, total });
+}
+
 function reportModelError(name, message) {
-    try {
-        const p = chrome.runtime.sendMessage({ action: 'model_error', name, message: String(message || '') });
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch (e) { /* no receiver — ignore */ }
+    reportModelStatus({ action: 'model_error', name, message: String(message || '') });
 }
 
 /**

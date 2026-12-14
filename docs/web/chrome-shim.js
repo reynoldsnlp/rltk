@@ -84,41 +84,54 @@
                 });
             },
 
-            // Resolve once at least one listener is registered for `targetCtx`,
-            // or reject after `timeoutMs` (mimics "receiving end does not exist").
-            ensureContext: function (targetCtx, timeoutMs) {
+            // Resolve once `targetCtx` has a listener. While its frame is loading
+            // (see loadFrame), wait for the load; otherwise fail at once, as Chrome does.
+            ensureContext: function (targetCtx) {
                 var self = this;
-                timeoutMs = timeoutMs || 30000;
                 if ((self.contexts[targetCtx] || []).length > 0) return Promise.resolve();
-                return new Promise(function (resolve, reject) {
-                    var waited = 0;
-                    var step = 50;
-                    var timer = setInterval(function () {
-                        if ((self.contexts[targetCtx] || []).length > 0) {
-                            clearInterval(timer);
-                            resolve();
-                        } else if ((waited += step) >= timeoutMs) {
-                            clearInterval(timer);
-                            reject(new Error('Could not establish connection to "' + targetCtx + '" context'));
-                        }
-                    }, step);
+                var loading = self.loading[targetCtx];
+                if (!loading) {
+                    return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+                }
+                return loading.then(function () { return self.ensureContext(targetCtx); });
+            },
+
+            // Navigate `frame` (whose shim registers as `ctx`) by setting `prop`
+            // ('src' or 'srcdoc'). The old document's listeners stop receiving at
+            // once, and messages for `ctx` wait for the new document to load.
+            loading: {},
+            loadFrame: function (frame, ctx, prop, value) {
+                var self = this;
+                var url = prop === 'srcdoc' ? 'about:srcdoc' : value;
+                self.contexts[ctx] = [];
+                var loaded = new Promise(function (resolve) {
+                    frame.addEventListener('load', function onload() {
+                        var current = self.loading[ctx] === loaded;
+                        // A late load of an earlier navigation isn't this one's
+                        // (frame.src already reads the new URL; the document doesn't).
+                        var doc = frame.contentDocument;
+                        if (current && doc && doc.URL !== url) return;
+                        frame.removeEventListener('load', onload);
+                        if (current) delete self.loading[ctx];
+                        resolve(); // if superseded, ensureContext waits for the newer load
+                    });
                 });
-            }
+                self.loading[ctx] = loaded;
+                frame[prop] = value;
+                return loaded;
+            },
+
+            tabId: TAB_ID
         };
     }
     var bus = top.__RLTK_BUS__;
 
-    // Fresh registration for this context. When the reading iframe reloads, its
-    // new shim instance resets the stale "content" listeners here.
+    // Fresh registration for this context (replaces the previous document's).
     bus.contexts[ctx] = [];
     var myListeners = bus.contexts[ctx];
 
-    // ---- Action routing (mirrors background.js) ------------------------------
-    var OFFSCREEN_ACTIONS = { morph_analysis: 1, generate: 1, analyze_l2: 1, get_model_data: 1 };
-    var CONTENT_FORWARD_ACTIONS = {
-        enhance: 1, abort: 1, restore: 1, get_status: 1,
-        get_reading_tutor_status: 1, get_reading_tutor_restore_hash: 1, get_text_hash: 1
-    };
+    // ---- Action routing (shared with background.js via utils/routes.js) -------
+    var routes = window.RLTK_ROUTES;
     var NOTIFICATION_ACTIONS = {
         selection_state: 1, roots_summary: 1, reading_tutor_dirty: 1,
         reading_tutor_batch_progress: 1, analysis_error: 1, reading_tutor_selection: 1,
@@ -134,7 +147,7 @@
         var action = message.action;
 
         // content/sidepanel -> offscreen (WASM). offscreen wraps as {success,data}.
-        if (OFFSCREEN_ACTIONS[action]) {
+        if (routes.OFFSCREEN_ACTIONS.indexOf(action) !== -1) {
             // Lazily create the offscreen frame (models load on first analysis).
             try { if (typeof top.RLTK_ENSURE_OFFSCREEN === 'function') top.RLTK_ENSURE_OFFSCREEN(); } catch (e) {}
             var fwd = Object.assign({ target: 'offscreen' }, message);
@@ -144,7 +157,7 @@
         }
 
         // sidepanel -> content, with background.js's {success,data} wrapping.
-        if (CONTENT_FORWARD_ACTIONS[action]) {
+        if (routes.CONTENT_SCRIPT_ACTIONS.indexOf(action) !== -1) {
             return bus.ensureContext('content').then(function () {
                 return bus.dispatch('content', message, senderInfo());
             }).then(function (response) {
@@ -196,9 +209,14 @@
     }
 
     // Chrome APIs answer through a callback when one is given, else a promise.
-    function cbOrPromise(result, cb) {
-        if (typeof cb === 'function') { cb(result); return; }
-        return Promise.resolve(result);
+    // A failure reaches the callback as runtime.lastError, set only while the
+    // callback runs (as in Chrome).
+    function promiseOrCallback(p, cb) {
+        if (typeof cb !== 'function') return p;
+        p.then(cb, function (err) {
+            chromeShim.runtime.lastError = { message: (err && err.message) || String(err) };
+            try { cb(); } finally { chromeShim.runtime.lastError = undefined; }
+        });
     }
 
     // ---- Event-listener helper (supports addListener/removeListener) ---------
@@ -213,37 +231,60 @@
         };
     }
 
-    // ---- storage.local backed by localStorage (+ onChanged) ------------------
+    // ---- storage.local / storage.session (+ onChanged) -----------------------
+    // Both store JSON, so reads return copies (as in Chrome). local persists in
+    // localStorage; session lives in memory on the top window (shared by all
+    // frames, gone on reload). onChanged listeners are shared through the top
+    // window too; each window removes its own when it goes away (see pagehide).
     var STORAGE_PREFIX = 'rltk-storage:';
     if (!top.__RLTK_STORAGE_LISTENERS__) top.__RLTK_STORAGE_LISTENERS__ = [];
     var storageChangeListeners = top.__RLTK_STORAGE_LISTENERS__;
+    var myStorageListeners = [];
+    if (!top.__RLTK_SESSION__) top.__RLTK_SESSION__ = {};
+    var sessionStore = top.__RLTK_SESSION__;
 
-    function storageRead(key) {
-        try {
-            var raw = localStorage.getItem(STORAGE_PREFIX + key);
-            return raw === null ? undefined : JSON.parse(raw);
-        } catch (e) { return undefined; }
-    }
-    function storageWrite(key, value) {
-        var oldValue = storageRead(key);
-        try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)); } catch (e) {}
-        var changes = {}; changes[key] = { oldValue: oldValue, newValue: value };
-        for (var i = 0; i < storageChangeListeners.length; i++) {
-            try { storageChangeListeners[i](changes, 'local'); } catch (e) {}
-        }
-    }
-    function storageAllKeys() {
-        var keys = [];
-        try {
-            for (var i = 0; i < localStorage.length; i++) {
-                var k = localStorage.key(i);
-                if (k && k.indexOf(STORAGE_PREFIX) === 0) keys.push(k.slice(STORAGE_PREFIX.length));
+    var storageBackends = {
+        local: {
+            get: function (k) { return localStorage.getItem(STORAGE_PREFIX + k); },
+            set: function (k, raw) { localStorage.setItem(STORAGE_PREFIX + k, raw); },
+            keys: function () {
+                return Object.keys(localStorage)
+                    .filter(function (k) { return k.indexOf(STORAGE_PREFIX) === 0; })
+                    .map(function (k) { return k.slice(STORAGE_PREFIX.length); });
             }
-        } catch (e) {}
-        return keys;
-    }
+        },
+        session: {
+            get: function (k) { return sessionStore.hasOwnProperty(k) ? sessionStore[k] : null; },
+            set: function (k, raw) { sessionStore[k] = raw; },
+            keys: function () { return Object.keys(sessionStore); }
+        }
+    };
 
-    function makeStorageArea(read, write, allKeys) {
+    function makeStorageArea(areaName) {
+        var backend = storageBackends[areaName];
+        function readRaw(key) {
+            try { return backend.get(key); } catch (e) { return null; }
+        }
+        function parse(raw) {
+            try { return raw === null ? undefined : JSON.parse(raw); } catch (e) { return undefined; }
+        }
+        function read(key) { return parse(readRaw(key)); }
+        // Like Chrome, onChanged fires later (not inside set), and only on a change.
+        function write(key, value) {
+            var oldRaw = readRaw(key);
+            var raw = JSON.stringify(value);
+            if (raw === oldRaw) return;
+            try { backend.set(key, raw); } catch (e) {}
+            var changes = {}; changes[key] = { oldValue: parse(oldRaw), newValue: parse(raw) };
+            setTimeout(function () {
+                storageChangeListeners.slice().forEach(function (fn) {
+                    try { fn(changes, areaName); } catch (e) {}
+                });
+            });
+        }
+        function allKeys() {
+            try { return backend.keys(); } catch (e) { return []; }
+        }
         return {
             get: function (keys, cb) {
                 var result = {};
@@ -263,21 +304,21 @@
                     var v = read(list[i]);
                     if (v !== undefined) result[list[i]] = v;
                 }
-                return cbOrPromise(result, cb);
+                return promiseOrCallback(Promise.resolve(result), cb);
             },
             set: function (obj, cb) {
                 for (var k in obj) { if (obj.hasOwnProperty(k)) write(k, obj[k]); }
-                return cbOrPromise(undefined, cb);
+                return promiseOrCallback(Promise.resolve(undefined), cb);
             }
         };
     }
 
-    // session storage: in-memory, shared across contexts via top window.
-    if (!top.__RLTK_SESSION__) top.__RLTK_SESSION__ = {};
-    var sessionStore = top.__RLTK_SESSION__;
-    function sessionRead(key) { return sessionStore[key]; }
-    function sessionWrite(key, value) { sessionStore[key] = value; }
-    function sessionAllKeys() { return Object.keys(sessionStore); }
+    var storageOnChanged = makeEvent(storageChangeListeners);
+    var addStorageListener = storageOnChanged.addListener;
+    storageOnChanged.addListener = function (fn) {
+        addStorageListener(fn);
+        myStorageListeners.push(fn);
+    };
 
     // ---- No-op long-lived port (sidepanel lifecycle tracking) ----------------
     function makePort(name) {
@@ -298,9 +339,7 @@
             id: RUNTIME_ID,
             lastError: undefined,
             sendMessage: function (message, cb) {
-                var p = runtimeSendMessage(message);
-                if (typeof cb === 'function') { p.then(cb, function () { cb(undefined); }); return; }
-                return p;
+                return promiseOrCallback(runtimeSendMessage(message), cb);
             },
             onMessage: runtimeOnMessage,
             connect: function (info) { return makePort((info && info.name) || 'rltk-web'); },
@@ -313,26 +352,24 @@
         },
 
         tabs: {
-            query: function (queryInfo, cb) { return cbOrPromise([SYNTHETIC_TAB], cb); },
-            get: function (tabId, cb) { return cbOrPromise(SYNTHETIC_TAB, cb); },
+            query: function (queryInfo, cb) { return promiseOrCallback(Promise.resolve([SYNTHETIC_TAB]), cb); },
+            get: function (tabId, cb) { return promiseOrCallback(Promise.resolve(SYNTHETIC_TAB), cb); },
             sendMessage: function (tabId, message, opts, cb) {
                 var callback = (typeof opts === 'function') ? opts : cb;
-                var p = tabsSendMessage(tabId, message);
-                if (typeof callback === 'function') { p.then(callback, function () { callback(undefined); }); return; }
-                return p;
+                return promiseOrCallback(tabsSendMessage(tabId, message), callback);
             },
             onActivated: makeEvent([]),
             onUpdated: makeEvent([])
         },
 
         storage: {
-            local: makeStorageArea(storageRead, storageWrite, storageAllKeys),
-            session: makeStorageArea(sessionRead, sessionWrite, sessionAllKeys),
-            onChanged: makeEvent(storageChangeListeners)
+            local: makeStorageArea('local'),
+            session: makeStorageArea('session'),
+            onChanged: storageOnChanged
         },
 
         permissions: {
-            request: function (perms, cb) { return cbOrPromise(true, cb); }
+            request: function (perms, cb) { return promiseOrCallback(Promise.resolve(true), cb); }
         }
     };
 
@@ -352,6 +389,15 @@
             return [chromeShim.runtime.getURL('rltk/resources/models/' + basename)];
         };
     }
+
+    // When this document goes away (e.g. a frame reloads), drop its listeners so
+    // nothing routes to it or keeps its realm alive. A page entering the
+    // back/forward cache (persisted) may come back, so it keeps them.
+    window.addEventListener('pagehide', function (e) {
+        if (e.persisted) return;
+        if (bus.contexts[ctx] === myListeners) bus.contexts[ctx] = [];
+        myStorageListeners.forEach(storageOnChanged.removeListener);
+    });
 
     // Expose context name for debugging.
     window.__RLTK_CTX__ = ctx;

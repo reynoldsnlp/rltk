@@ -5,9 +5,9 @@ import re
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORDS_FILE = os.path.join(BASE_DIR, 'src', 'resources', 'models', 'openrussian.org-words.csv')
-TRANSLATIONS_FILE = os.path.join(BASE_DIR, 'src', 'resources', 'models', 'openrussian.org-translations.csv')
-OUTPUT_FILE = os.path.join(BASE_DIR, 'src', 'resources', 'models', 'openrussian-translations-eng.json')
+WORDS_FILE = os.path.join(BASE_DIR, 'docs', 'rltk', 'resources', 'models', 'openrussian.org-words.csv')
+TRANSLATIONS_FILE = os.path.join(BASE_DIR, 'docs', 'rltk', 'resources', 'models', 'openrussian.org-translations.csv')
+OUTPUT_FILE = os.path.join(BASE_DIR, 'docs', 'rltk', 'resources', 'models', 'openrussian-translations-eng.json')
 
 def normalize_lemma(lemma):
     if not lemma:

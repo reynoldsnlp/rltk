@@ -2,6 +2,9 @@
 
 Applied:
   - remove host_permissions : localhost permissions used only in local development.
+  - drop local origins      : web_accessible_resources also match localhost so
+                              a locally served website can use the dev build's
+                              models; the store build matches only the live site.
   - remove key              : pins the *unpacked* dev build's extension ID (so it
                               can be listed alongside the store ID in
                               docs/web/config.js). The store assigns its own ID,
@@ -20,6 +23,7 @@ import sys
 import os
 
 STRIP_KEYS = ("host_permissions", "key")
+LOCAL_ORIGINS = ("http://localhost/", "http://127.0.0.1/")
 DEV_ICON_MARKER = "RLTK-dev-"
 STORE_ICON_MARKER = "RLTK-"
 DEV_NAME_PREFIX = "DEV "
@@ -47,6 +51,11 @@ def prepare_store_manifest(manifest_path):
                 del data[k]
             else:
                 print(f"No {k} found in {manifest_path}")
+
+        for entry in data.get("web_accessible_resources", []):
+            if "matches" in entry:
+                entry["matches"] = [m for m in entry["matches"] if not m.startswith(LOCAL_ORIGINS)]
+                print(f"web_accessible_resources matches -> {entry['matches']}")
 
         if json.dumps(data).find(DEV_ICON_MARKER) != -1:
             print(f"Restoring store icons ({DEV_ICON_MARKER}* -> {STORE_ICON_MARKER}*)")
