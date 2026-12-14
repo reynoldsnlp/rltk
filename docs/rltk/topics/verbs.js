@@ -266,33 +266,26 @@
         });
     }
 
+    const PERSONS = ['Sg1', 'Sg2', 'Sg3', 'Pl1', 'Pl2', 'Pl3'];
+    const PAST_AGREEMENT = [['Msc', 'Sg'], ['Fem', 'Sg'], ['Neu', 'Sg'], ['MFN', 'Pl']];
+
+    // Distractors: the same verb in the other persons (or, in the past tense,
+    // other genders/numbers), made by swapping only those tags in the reading's own tags.
     async function generateVerbDistractors(baseForm, originalTags, correctForm) {
         const distractors = [correctForm];
-        let tagsString = Array.isArray(originalTags) ? originalTags.join('+') : originalTags;
-
-        const persons = ['Sg1', 'Sg2', 'Sg3', 'Pl1', 'Pl2', 'Pl3'];
-
-        const tenseTags = ['Pres', 'Past', 'Fut'];
-        const aspectTags = ['Impf', 'Perf'];
-        const moodTags = ['Ind', 'Imp', 'Inf'];
-
-        const currentTense = tenseTags.find(t => tagsString.includes(t));
-        const currentAspect = aspectTags.find(t => tagsString.includes(t));
-        const currentMood = moodTags.find(t => tagsString.includes(t));
-
-        if (currentMood === 'Inf') {
-            return distractors;
+        const tags = originalTags.filter(t => !t.startsWith('<') && !t.startsWith('Err/'));
+        const p = tags.findIndex(t => PERSONS.includes(t));
+        const pst = tags.indexOf('Pst');
+        let variants = [];
+        if (p !== -1) {
+            variants = PERSONS.map(pers => [...tags.slice(0, p), pers, ...tags.slice(p + 1)]);
+        } else if (pst !== -1) {
+            variants = PAST_AGREEMENT.map(agr => [...tags.slice(0, pst + 1), ...agr]);
         }
 
-        let baseTags = 'V';
-        if (currentAspect) baseTags += '+' + currentAspect;
-        if (currentMood) baseTags += '+' + currentMood;
-        if (currentTense) baseTags += '+' + currentTense;
-
-        for (const pers of persons) {
-            const newTags = `${baseTags}+${pers}`;
+        for (const variant of variants) {
             try {
-                const input = `${baseForm}+${newTags}`;
+                const input = `${baseForm}+${variant.join('+')}`;
                 const generatedForms = await window.generateForms(input);
 
                 if (generatedForms && generatedForms.length > 0) {

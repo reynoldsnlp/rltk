@@ -28,8 +28,19 @@
                 chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'perfectiveToImperfectiveVerbMap' })
             ]);
 
-            if (impfData.success) impfToPerfMap = impfData.data;
-            if (perfData.success) perfToImpfMap = perfData.data;
+            // Most keys are stressed, but analyzer lemmas are unstressed, so key by
+            // the unstressed lemma. An exact unstressed key wins over a stressed
+            // duplicate. Values keep their stress for display.
+            const unstressKeys = map => {
+                const out = {};
+                for (const [k, v] of Object.entries(map)) {
+                    const u = k.replace(/\u0301/g, '');
+                    if (!(u in out) || k === u) out[u] = v;
+                }
+                return out;
+            };
+            if (impfData.success) impfToPerfMap = unstressKeys(impfData.data);
+            if (perfData.success) perfToImpfMap = unstressKeys(perfData.data);
 
             console.log("Aspect maps loaded");
         } catch (e) {
@@ -54,9 +65,7 @@
      */
     function hasPair(lemma) {
         if (!lemma) return false;
-        // Remove stress marks if any (simple check)
-        const cleanLemma = lemma.replace('́', '');
-        return (impfToPerfMap && impfToPerfMap[cleanLemma]) || (perfToImpfMap && perfToImpfMap[cleanLemma]);
+        return (impfToPerfMap && impfToPerfMap[lemma]) || (perfToImpfMap && perfToImpfMap[lemma]);
     }
 
     // Verb aspect filters
@@ -264,7 +273,7 @@
         }
 
         // Generate form
-        const input = `${targetLemma}+${newTags.join('+')}`;
+        const input = `${targetLemma.replace(/\u0301/g, '')}+${newTags.join('+')}`;
         try {
             const forms = await window.generateForms(input);
             if (forms && forms.length > 0) {
@@ -301,6 +310,100 @@
         });
         return span;
     };
+
+    const TENSES = ['Prs', 'Pst', 'Fut'];
+
+    function getTenseReading(cohort) {
+        return cohort.rs && cohort.rs.find(r => r.ts && r.ts.includes('V') && TENSES.some(t => r.ts.includes(t)));
+    }
+
+    window.EnhanceFuncs["verb-tense-mc"] = function(originalText, cohort, cohortIndex, isCorrect) {
+        const reading = isCorrect && getTenseReading(cohort);
+        if (!reading) {
+            const span = document.createElement('span');
+            span.textContent = originalText;
+            return span;
+        }
+
+        const container = document.createElement('span');
+        container.className = `ʁ ʁ${cohortIndex} ʁ-tense-mc`;
+        const select = createMultipleChoiceSelect(originalText);
+
+        generateTenseDistractors(reading, originalText).then(options => {
+            if (options.length <= 1) {
+                container.textContent = originalText;
+                return;
+            }
+            populateSelectOptions(select, options);
+        }).catch(error => {
+            console.error('Error generating distractors:', error);
+            container.textContent = originalText;
+        });
+
+        handleMultipleChoiceSelection(select, container, originalText, cohortIndex);
+        container.appendChild(select);
+        return container;
+    };
+
+    window.EnhanceFuncs["verb-tense-cloze"] = function(originalText, cohort, cohortIndex, isCorrect) {
+        const reading = isCorrect && getTenseReading(cohort);
+        if (!reading) {
+            const span = document.createElement('span');
+            span.textContent = originalText;
+            return span;
+        }
+
+        // The shared cloze Enter handler finds its wrapper via .ʁ-aspect-cloze-wrapper
+        const wrapper = document.createElement('span');
+        wrapper.className = `ʁ ʁ${cohortIndex} ʁ-aspect-cloze-wrapper`;
+        const container = document.createElement('span');
+        container.className = 'ʁ-tense-cloze';
+
+        container.appendChild(createClozeInput(originalText));
+        wrapper.appendChild(window.RLTKUtils.createLemmaPrompt(reading.l));
+        wrapper.appendChild(container);
+        return wrapper;
+    };
+
+    // Distractors: the same verb in the other tenses. Past tense agrees in
+    // gender/number, present/future in person/number, so swap the tense tag
+    // and everything after it in the reading's own tags. A standalone "буду"
+    // (быть, Fut) stays an item; its distractors are есть/был.
+    async function generateTenseDistractors(reading, originalText) {
+        const tags = reading.ts.filter(t => !t.startsWith('<') && !t.startsWith('Err/'));
+        const i = tags.findIndex(t => TENSES.includes(t));
+        const base = tags.slice(0, i);
+        const rest = tags.slice(i + 1);
+        const person = rest.find(t => /^(Sg|Pl)[123]$/.test(t));
+        const plural = rest.includes('Pl') || (person && person.startsWith('Pl'));
+        const capType = window.RLTKUtils.detectCapitalization(originalText);
+        const options = [originalText];
+
+        for (const tense of TENSES) {
+            if (tense === tags[i]) continue;
+            const agreement = tense === 'Pst' ? (plural ? ['MFN', 'Pl'] : ['Msc', 'Sg']) : [person || (plural ? 'Pl3' : 'Sg3')];
+            try {
+                let forms;
+                if (tense === 'Fut' && tags.includes('Impf') && reading.l !== 'быть') {
+                    // Imperfective future is analytic: "буду читать"
+                    const [aux, inf] = await Promise.all([
+                        window.generateForms(`быть+V+Impf+IV+Fut+${agreement[0]}`),
+                        window.generateForms(`${reading.l}+${[...base, 'Inf'].join('+')}`)
+                    ]);
+                    forms = aux && aux[0] && inf && inf[0] ? [`${aux[0]} ${inf[0]}`] : [];
+                } else {
+                    forms = await window.generateForms(`${reading.l}+${[...base, tense, ...agreement].join('+')}`);
+                }
+                const form = forms && forms[0] && window.RLTKUtils.matchCapitalization(forms[0], capType);
+                if (form && !options.some(o => window.RLTKUtils.removeAccents(o) === window.RLTKUtils.removeAccents(form))) {
+                    options.push(form);
+                }
+            } catch (e) {
+                console.error('Error generating tense distractor', e);
+            }
+        }
+        return options;
+    }
 
     // Helper functions for MC activities
     function createMultipleChoiceSelect(originalText) {

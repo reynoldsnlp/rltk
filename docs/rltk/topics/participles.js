@@ -331,25 +331,15 @@
 
     async function generateParticipleDistractors(baseForm, originalTags, correctForm) {
         const distractors = [correctForm];
-        let tagsString = Array.isArray(originalTags) ? originalTags.join('+') : originalTags;
-
+        const tags = originalTags.filter(t => !t.startsWith('<') && !t.startsWith('Err/'));
         const types = ['PrsAct', 'PrsPss', 'PstAct', 'PstPss'];
-
-        const genderTags = ['Msc', 'Fem', 'Neu'];
-        const numberTags = ['Sg', 'Pl'];
-        const caseTags = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
-
-        const currentGender = genderTags.find(t => tagsString.includes(t));
-        const currentNumber = numberTags.find(t => tagsString.includes(t));
-        const currentCase = caseTags.find(t => tagsString.includes(t));
-
-        let baseTags = 'V';
-        if (currentGender) baseTags += '+' + currentGender;
-        if (currentNumber) baseTags += '+' + currentNumber;
-        if (currentCase) baseTags += '+' + currentCase;
+        const typeIndex = tags.findIndex(t => types.includes(t));
 
         for (const type of types) {
-            const newTags = `${baseTags}+${type}`;
+            // Swap only the participle tag; keep the reading's own tag order.
+            // Passive participles only exist for transitive verbs.
+            const newTags = [...tags.slice(0, typeIndex), type, ...tags.slice(typeIndex + 1)]
+                .map(t => (t === 'IV' && type.endsWith('Pss') ? 'TV' : t)).join('+');
             try {
                 const input = `${baseForm}+${newTags}`;
                 const generatedForms = await window.generateForms(input);
