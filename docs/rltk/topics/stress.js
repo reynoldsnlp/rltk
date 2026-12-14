@@ -318,35 +318,21 @@
     window.rltkStress = { analyzeStress, createAmbiguousTooltip, sliceFormForFragment };
 
     // 4. Multiple Choice Activity
+    // Distractors: each vowel stressed (the stressed one gives the answer,
+    // which is deduped). Without an acute, ё is the stressed vowel, so it is
+    // skipped and the distractors write it as е. With one (трёхсо́т), ё stays.
     function generateStressDistractors(surfaceForm) {
         const vowels = ['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я', 'А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я'];
-        const stressMark = '\u0301';
-
-        // Remove existing stress
-        const cleanForm = surfaceForm.replace(new RegExp(stressMark, 'g'), '');
-
-        // Normalize ё/Ё to е/Е for generating distractors (legacy logic)
-        const baseForm = cleanForm.replace(/ё/g, 'е').replace(/Ё/g, 'Е');
-
-        const distractors = new Set();
-
+        const cleanForm = surfaceForm.replace(/\u0301/g, '');
+        const hasAcute = cleanForm !== surfaceForm;
+        const baseForm = hasAcute ? cleanForm : cleanForm.replace(/ё/g, 'е').replace(/Ё/g, 'Е');
+        const distractors = [];
         for (let i = 0; i < baseForm.length; i++) {
-            if (vowels.includes(baseForm[i])) {
-                // If it's ё/Ё, it's always stressed (legacy logic adds it as is)
-                if (cleanForm[i] === 'ё' || cleanForm[i] === 'Ё') {
-                    distractors.add(cleanForm);
-                } else {
-                    // Add stress to this vowel
-                    const char = cleanForm[i];
-                    if (vowels.includes(char)) {
-                         const distractor = cleanForm.substring(0, i + 1) + stressMark + cleanForm.substring(i + 1);
-                         distractors.add(distractor);
-                    }
-                }
+            if (vowels.includes(baseForm[i]) && (hasAcute || !'ёЁ'.includes(cleanForm[i]))) {
+                distractors.push(baseForm.slice(0, i + 1) + '\u0301' + baseForm.slice(i + 1));
             }
         }
-
-        return Array.from(distractors);
+        return distractors;
     }
 
     window.EnhanceFuncs["word-stress-mc"] = function(originalText, cohort, cohortIndex) {
@@ -368,8 +354,10 @@
                 return;
             }
 
-            // Options: the stressed form first, then each other vowel stressed
+            // Options: the stressed form first, then each other vowel stressed.
+            // An unmarked form (a clitic like "на") has no stress to ask about.
             const correctForm = analysis.form;
+            if (!/[\u0301ёЁ]/.test(correctForm)) return;
             const capType = window.RLTKUtils.detectCapitalization(originalText);
             const options = [correctForm, ...generateStressDistractors(correctForm)]
                 .map(form => window.RLTKUtils.matchCapitalization(form, capType));

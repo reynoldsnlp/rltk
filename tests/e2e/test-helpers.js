@@ -89,23 +89,25 @@ async function startFixtureActivity({ page, browserContext, extensionId, testInf
 // Distractors are generated asynchronously after the MC containers render, so
 // poll (atomically, in one wait that fits the test timeout) until the select in
 // each `#paragraphId` is populated. Returns { paragraphId: sortedOptions }.
+// With `withCorrect`, each option is [value, isCorrect].
 // A container whose select was replaced by plain text (distractor generation
 // failed) deliberately returns a string, so the caller's toEqual fails with a
 // readable message instead of the poll timing out.
-async function mcOptions(page, containerClass, paragraphIds) {
+async function mcOptions(page, containerClass, paragraphIds, { withCorrect = false } = {}) {
   let options = null;
-  await expect.poll(() => page.evaluate(([cls, ids]) => {
+  await expect.poll(() => page.evaluate(([cls, ids, withCorrect]) => {
     const result = {};
     for (const id of ids) {
       const container = document.querySelector(`#${id} .${cls}`);
       if (!container) return null;
       const select = container.querySelector('select');
-      const values = select ? Array.from(select.options).slice(1).map(o => o.value) : null;
+      const values = select ? Array.from(select.options).slice(1)
+        .map(o => (withCorrect ? [o.value, o.dataset.isCorrect === 'true'] : o.value)) : null;
       if (select && !values.length) return null;
       result[id] = values ? values.sort() : 'fell back to plain text';
     }
     return result;
-  }, [containerClass, paragraphIds]).then(r => (options = r)), { timeout: 45000 }).toBeTruthy();
+  }, [containerClass, paragraphIds, withCorrect]).then(r => (options = r)), { timeout: 45000 }).toBeTruthy();
   return options;
 }
 

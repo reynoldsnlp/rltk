@@ -50,6 +50,21 @@ test.describe('Roots Activities', () => {
     await expect(firstRow).toContainText('братец');
   });
 
+  test('roots highlight covers the whole root in stressed text', async ({ page, browserContext, extensionId }, testInfo) => {
+    const baseURL = testInfo.project.use.baseURL;
+    const fixtureUrl = `${baseURL}/tests/fixtures/roots.html`;
+    await page.goto(fixtureUrl);
+
+    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+    const sidePanelPage = await openReadingActivitiesPanel(browserContext, extensionId, tabId);
+    await sidePanelPage.selectOption('#topic-menu', 'roots');
+    await sidePanelPage.selectOption('#activity-menu', 'color');
+    await sidePanelPage.click('#enhance-button');
+
+    // The root РОД of "приро́да", stress mark included (not "ро́").
+    await expect(page.locator('#stressed .rltk-root-fragment')).toHaveText('ро\u0301д', { timeout: 30000 });
+  });
+
   test('roots multiple choice uses root definitions', async ({ page, browserContext, extensionId }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/roots-mc.html`;

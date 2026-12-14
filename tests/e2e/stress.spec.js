@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, openSidePanel, waitForActivitySettled } = require('./test-helpers');
+const { waitForFixtureTabId, openSidePanel, waitForActivitySettled, startFixtureActivity, mcOptions } = require('./test-helpers');
 
 
 test.describe('Word Stress Activity', () => {
@@ -358,6 +358,18 @@ test.describe('Word Stress Activity', () => {
     const correctSpan = page.locator('.ʁ-correct').first();
     await expect(correctSpan).toBeVisible({ timeout: 8000 });
     await expect(correctSpan).toContainText('\u0301');
+  });
+
+  test('multiple choice for a word stressed on ё writes ё only in the answer', async ({ page, browserContext, extensionId }, testInfo) => {
+    // Every eligible token, so "ещё" is sure to be an item.
+    const sidePanelPage = await startFixtureActivity({ page, browserContext, extensionId, testInfo }, 'stress-yo.html', 'word-stress', 'mc');
+    await waitForActivitySettled(page, sidePanelPage);
+
+    // The item starts as plain text and gets its select once stress is known.
+    await expect(page.locator('#yo-stressed .ʁ-stress-mc select')).toBeAttached({ timeout: 12000 });
+    const { 'yo-stressed': options } = await mcOptions(page, 'ʁ-stress-mc', ['yo-stressed'], { withCorrect: true });
+    // Not "е́щё": the stressed ё must not stay in a distractor.
+    expect(options).toEqual([['е\u0301ще', false], ['ещё', true]]);
   });
 
   test('hover activity reveals stress on mouseover', async ({ page, browserContext, extensionId }, testInfo) => {

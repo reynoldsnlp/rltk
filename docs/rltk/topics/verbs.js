@@ -20,21 +20,16 @@
      * Checks if the cohort has a Verb reading and NO readings for other major parts of speech
      * that might conflict (like Nouns or Participles).
      */
+    // Equivalent to HFSTRusVerbEnhancer logic:
+    // Must have a verb reading (V+) and no noun or participle readings.
+    const EXCLUDED_TAGS = ['N', 'PstAct', 'PstPss', 'PrsAct', 'PrsPss'];
+
+    function getVerbReading(cohort) {
+        return window.RLTKUtils.findTargetReading(cohort, r => r.ts.includes('V'), EXCLUDED_TAGS);
+    }
+
     window.FilterFuncs.verbs = function(cohort) {
-        if (!cohort.rs || cohort.rs.length === 0) {
-            return false;
-        }
-
-        // Equivalent to HFSTRusVerbEnhancer logic:
-        // Must have a verb reading (V+)
-        const hasVerbReading = cohort.rs.some(r => r.ts && r.ts.includes('V'));
-
-        // Exclude if any reading has one of these tags:
-        // +N+, PstAct, PstPss, PrsAct, PrsPss
-        const excludedTags = ['N', 'PstAct', 'PstPss', 'PrsAct', 'PrsPss'];
-        const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
-
-        return hasVerbReading && !hasExcludedReading;
+        return !!getVerbReading(cohort);
     };
 
     // Verb enhancement functions
@@ -62,14 +57,14 @@
     };
 
     window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('V'));
+        const reading = getVerbReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.mcItem('ʁ-verb-mc', originalText, cohortIndex,
             generateVerbDistractors(reading.l, reading.ts, originalText));
     };
 
     window.EnhanceFuncs["verbs-cloze"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('V'));
+        const reading = getVerbReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.clozeItem('ʁ-verb-cloze', originalText, cohortIndex, reading.l);
     };

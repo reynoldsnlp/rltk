@@ -49,6 +49,15 @@ pages). Three specs instead test the **companion website** (`docs/index.html` +
 These do **not** load the extension — they use the default `@playwright/test`
 `page`/`baseURL`, so they run headless and don't need the extension fixtures.
 
+### Topic logic without the extension (`topic-logic.spec.js`)
+
+Loads `utils/misc.js` and topic files into a plain page with
+`chrome.runtime.sendMessage` and `generateForms` stubbed, and calls
+`FilterFuncs`/`EnhanceFuncs`/`TopicInitFuncs` directly. Use it for topic logic
+the real models can't pin down: random distractors, or results never shown on
+the page. The stubs resolve at once, so one `setTimeout(0)` in the page (a
+macrotask flush, not a sleep) means every async item is built.
+
 ---
 
 ## Environment & constraints (the hard facts)
@@ -163,6 +172,27 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### 🔬 *"cloze rejects a wrong answer, and a right one moves to the next blank"* (`mc-cloze`)
+Failed once in a full-suite run (1 of 4 runs on 2026-12-14), during the topic-filter
+fixes. It passed 20/20 alone with `--repeat-each=20` and in every other run. Not
+investigated. Unconfirmed guess: the snapshot taken right after Enter must land
+inside the 1.5 s reveal, which a loaded machine may miss.
+
+### 🔬 *"verbs paradigms"* (`paradigms-shared.js`): wait for the previous word's lemma groups to go (unconfirmed)
+Intermittent hang: `toggleButton.click()` waited until the 120 s test timeout even
+though `isVisible` had just returned true. Not reproduced (about 100 runs by one
+agent, plus `--repeat-each=5` on every paradigm spec). Suspected mechanism: the
+selection wait passed as soon as *any* `.lemma-group` existed, including the
+previous word's. The loop could then grab the previous word's unexpanded toggle
+just as the new render replaced it; the click re-resolves the locator, and if
+the new word has no unexpanded toggle it waits forever. Fix:
+`clickAndWaitForSelection` marks the existing lemma groups `data-previous-word`
+before each click and only accepts a selection once they are gone (the
+service-worker re-send fallback waits for an unmarked group). Clicking the
+selected word again (toggle off) clears the panel, so that still falls through
+to the re-send. Whether this was the cause is unconfirmed; if the hang recurs,
+note it here.
 
 ### ✅ Lifecycle races made deterministic (`lifecycle-races.spec.js` and others)
 Product fixes for several races, each with a test that failed before the fix. None

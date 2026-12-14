@@ -19,26 +19,16 @@
      * Filter function to identify Nouns.
      * Checks if the cohort has a Noun reading and NO readings for other major parts of speech.
      */
+    // Equivalent to the old HFSTRusNounEnhancer logic:
+    // Must have a noun reading (+N+) and must NOT have readings for other major POS.
+    const EXCLUDED_TAGS = ['V', 'A', 'Det', 'Pron', 'Pcle', 'Adv', 'Interj', 'CC', 'CS', 'Pred'];
+
+    function getNounReading(cohort) {
+        return window.RLTKUtils.findTargetReading(cohort, r => r.ts.includes('N'), EXCLUDED_TAGS);
+    }
+
     window.FilterFuncs.nouns = function(cohort) {
-        if (!cohort.rs || cohort.rs.length === 0) {
-            return false;
-        }
-
-        // Equivalent to the old HFSTRusNounEnhancer logic:
-        // Must have a noun reading (+N+) and must NOT have readings for other major POS.
-        const hasNounReading = cohort.rs.some(r => r.ts && r.ts.includes('N'));
-
-        // Exclude if any reading has one of these tags:
-        // V, A, Det, Pron, Pcle, Adv, Interj, CC, CS, Pred
-        const excludedTags = ['V', 'A', 'Det', 'Pron', 'Pcle', 'Adv', 'Interj', 'CC', 'CS', 'Pred'];
-        const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
-
-        const allowAmbiguity = window.RLTKAnalysisContext && window.RLTKAnalysisContext.cg3Failed;
-        if (allowAmbiguity) {
-            return hasNounReading;
-        }
-
-        return hasNounReading && !hasExcludedReading;
+        return !!getNounReading(cohort);
     };
 
 
@@ -69,14 +59,14 @@
     };
 
     window.EnhanceFuncs["nouns-mc"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('N'));
+        const reading = getNounReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.mcItem('ʁ-noun-mc', originalText, cohortIndex,
             generateDistractors(reading.l, reading.ts, originalText));
     };
 
     window.EnhanceFuncs["nouns-cloze"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('N'));
+        const reading = getNounReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.clozeItem('ʁ-noun-cloze', originalText, cohortIndex, reading.l);
     };

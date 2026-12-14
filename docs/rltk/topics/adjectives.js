@@ -18,18 +18,12 @@
      * Filter function to identify Adjectives.
      * Checks if the cohort has an Adjective reading and NO readings for Predicatives.
      */
+    function getAdjectiveReading(cohort) {
+        return window.RLTKUtils.findTargetReading(cohort, r => r.ts.includes('A'), ['Pred']);
+    }
+
     window.FilterFuncs.adjectives = function(cohort) {
-        if (!cohort.rs || cohort.rs.length === 0) {
-            return false;
-        }
-
-        const hasAdjectiveReading = cohort.rs.some(r => r.ts && r.ts.includes('A'));
-
-        // Exclude if any reading has Pred
-        const excludedTags = ['Pred'];
-        const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
-
-        return hasAdjectiveReading && !hasExcludedReading;
+        return !!getAdjectiveReading(cohort);
     };
 
     // Adjective enhancement functions
@@ -41,11 +35,9 @@
         return span;
     };
 
-    window.EnhanceFuncs["adjectives-click"] = function(originalText, cohort, cohortIndex) {
+    window.EnhanceFuncs["adjectives-click"] = function(originalText, cohort, cohortIndex, isCorrect) {
         const span = document.createElement('span');
-        const isAdjective = window.FilterFuncs.adjectives(cohort);
-
-        span.className = `ʁ ʁ${cohortIndex} ${isAdjective ? 'ʁ-click-green' : 'ʁ-click-red'}`;
+        span.className = `ʁ ʁ${cohortIndex} ${isCorrect ? 'ʁ-click-green' : 'ʁ-click-red'}`;
         span.textContent = originalText;
         span.style.cursor = 'pointer';
 
@@ -59,14 +51,14 @@
     };
 
     window.EnhanceFuncs["adjectives-mc"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('A'));
+        const reading = getAdjectiveReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.mcItem('ʁ-adjective-mc', originalText, cohortIndex,
             generateDistractors(reading.l, reading.ts, originalText));
     };
 
     window.EnhanceFuncs["adjectives-cloze"] = function(originalText, cohort, cohortIndex) {
-        const reading = cohort.rs.find(r => r.ts && r.ts.includes('A'));
+        const reading = getAdjectiveReading(cohort);
         if (!reading || !reading.l) return document.createTextNode(originalText);
         return window.RLTKUtils.clozeItem('ʁ-adjective-cloze', originalText, cohortIndex, reading.l);
     };

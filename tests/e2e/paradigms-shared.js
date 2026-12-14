@@ -59,6 +59,12 @@ function createParadigmSuite(suiteLabel, testIds, options = {}) {
       await expect(wordLocator).toHaveAttribute('data-readings', /.+/);
 
       async function clickAndWaitForSelection(span, id) {
+        // Mark the previous word's lemma groups. Each new selection replaces
+        // them, so they must be gone before a lemma group counts as this word's.
+        // Otherwise the caller can grab the previous word's unexpanded toggle just
+        // as the new render replaces it, and the click waits forever.
+        await sidePanelPage.evaluate(() => document.querySelectorAll('.lemma-group')
+          .forEach(group => { group.dataset.previousWord = 'true'; }));
         await span.scrollIntoViewIfNeeded();
         await span.evaluate((el) => el.click());
 
@@ -68,13 +74,12 @@ function createParadigmSuite(suiteLabel, testIds, options = {}) {
           // so a click that produced no selection (e.g. one that toggled an
           // already-selected word back off) falls through to the deterministic
           // service-worker re-send below quickly instead of stalling ~20s.
-          await expect.poll(async () => {
-            const lemmaCount = await sidePanelPage.locator('.lemma-group').count();
-            if (lemmaCount > 0) return true;
-            const container = sidePanelPage.locator('#reading-tutor-results');
-            const text = await container.innerText().catch(() => '');
-            return text.includes('Analyzing...');
-          }, { timeout: 5000 }).toBe(true);
+          await expect.poll(() => sidePanelPage.evaluate(() => {
+            if (document.querySelector('.lemma-group[data-previous-word]')) return false;
+            if (document.querySelector('.lemma-group')) return true;
+            const container = document.getElementById('reading-tutor-results');
+            return !!container && container.innerText.includes('Analyzing...');
+          }), { timeout: 5000 }).toBe(true);
         } catch (error) {
           selectionArrived = false;
         }
@@ -95,7 +100,7 @@ function createParadigmSuite(suiteLabel, testIds, options = {}) {
 
           if (payload) {
             await serviceWorker.evaluate((message) => chrome.runtime.sendMessage(message), payload);
-            await expect(sidePanelPage.locator('.lemma-group').first()).toBeVisible({ timeout: 20000 });
+            await expect(sidePanelPage.locator('.lemma-group:not([data-previous-word])').first()).toBeVisible({ timeout: 20000 });
           }
         }
       }

@@ -46,11 +46,22 @@
         return span;
     };
 
+    // Variant spellings of a preposition (со = с), so that a variant of the
+    // answer is never offered as a distractor.
+    const VARIANTS = {
+        'во': 'в', 'со': 'с', 'ко': 'к', 'об': 'о', 'обо': 'о', 'изо': 'из', 'ото': 'от',
+        'безо': 'без', 'надо': 'над', 'подо': 'под'
+    };
+
     window.EnhanceFuncs["prepositions-mc"] = function(originalText, cohort, cohortIndex) {
         // Distractors: three other common prepositions
         const U = window.RLTKUtils;
-        const normOriginal = U.removeAccents(originalText).toLowerCase();
-        const distractors = U.shuffle(COMMON_PREPOSITIONS.filter(p => U.removeAccents(p).toLowerCase() !== normOriginal))
+        const base = p => {
+            const norm = U.removeAccents(p).toLowerCase();
+            return VARIANTS[norm] || norm;
+        };
+        const answer = base(originalText);
+        const distractors = U.shuffle(COMMON_PREPOSITIONS.filter(p => base(p) !== answer))
             .slice(0, 3);
         return U.mcItem('ʁ-preposition-mc', originalText, cohortIndex,
             U.collectDistractors(originalText, distractors.map(d => [d])));

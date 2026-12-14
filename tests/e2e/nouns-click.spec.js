@@ -75,4 +75,14 @@ test.describe('Nouns Click Activity', () => {
       await expect(page.locator('strong', { hasText: 'столы' }).locator('span.ʁ')).toHaveClass(new RegExp(`ʁ-click-${plural}`));
     });
   }
+
+  // Adjectives share this spec and its fixture: the click activity is the same.
+  test('adjective gender sub-filter Fem decides which adjectives are correct', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns-click.html');
+    const sidePanelPage = await openSidePanelForActivity(browserContext, extensionId, tabId, 'adjectives', 'click', 'Fem');
+
+    await waitForActivitySettled(page, sidePanelPage, { spanSelector: 'span.ʁ-click-red' });
+    await expect(page.locator('strong', { hasText: 'новая' }).locator('span.ʁ')).toHaveClass(/ʁ-click-green/);
+    await expect(page.locator('strong', { hasText: 'новый' }).locator('span.ʁ')).toHaveClass(/ʁ-click-red/);
+  });
 });

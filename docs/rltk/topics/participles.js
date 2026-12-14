@@ -12,43 +12,36 @@
 (function() {
     'use strict';
 
-    let excludedAdjectives = new Set();
-    (async () => {
-        try {
-            const response = await chrome.runtime.sendMessage({
-                action: 'get_model_data',
-                modelName: 'adjectivesToExcludeFromParticiples',
-                key: 'all'
-            });
-            if (response.success && response.data) {
+    window.TopicInitFuncs = window.TopicInitFuncs || {};
+
+    const excludedAdjectives = new Set();
+    let loading = null; // the load in progress or done; reset on failure so the next run retries
+    window.TopicInitFuncs.participles = function() {
+        loading ||= (async () => {
+            try {
+                const response = await chrome.runtime.sendMessage({
+                    action: 'get_model_data',
+                    modelName: 'adjectivesToExcludeFromParticiples',
+                    key: 'all'
+                });
+                if (!response.success) throw new Error(response.error);
                 response.data.forEach(adj => excludedAdjectives.add(adj));
+            } catch (e) {
+                console.error("Failed to load excluded adjectives", e);
+                loading = null;
             }
-        } catch (e) {
-            console.error("Failed to load excluded adjectives", e);
-        }
-    })();
+        })();
+        return loading;
+    };
+
+    // Equivalent to HFSTRusParticipleEnhancer logic:
+    // Must have V reading AND (PrsAct OR PrsPss OR PstAct OR PstPss),
+    // and no +N+, Det, Pred or Adv readings. Note: A+ is NOT excluded.
+    const EXCLUDED_TAGS = ['N', 'Det', 'Pred', 'Adv'];
 
     // Participle filter function
     window.FilterFuncs.participles = function(cohort) {
-        if (!cohort.rs || cohort.rs.length === 0) {
-            return false;
-        }
-
-        // Equivalent to HFSTRusParticipleEnhancer logic:
-        // Must have V reading AND (PrsAct OR PrsPss OR PstAct OR PstPss)
-        const hasParticipleReading = cohort.rs.some(r =>
-            r.ts &&
-            r.ts.includes('V') &&
-            (r.ts.includes('PrsAct') || r.ts.includes('PrsPss') || r.ts.includes('PstAct') || r.ts.includes('PstPss'))
-        );
-
-        // Exclude if any reading has one of these tags:
-        // +N+, Det, Pred, Adv
-        // Note: A+ is NOT excluded.
-        const excludedTags = ['N', 'Det', 'Pred', 'Adv'];
-        const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
-
-        if (!hasParticipleReading || hasExcludedReading) {
+        if (!getParticipleReading(cohort)) {
             return false;
         }
 
@@ -122,7 +115,8 @@
     const TYPES = ['PrsAct', 'PrsPss', 'PstAct', 'PstPss'];
 
     function getParticipleReading(cohort) {
-        return cohort.rs.find(r => r.ts && r.ts.includes('V') && TYPES.some(t => r.ts.includes(t)));
+        return window.RLTKUtils.findTargetReading(cohort,
+            r => r.ts.includes('V') && TYPES.some(t => r.ts.includes(t)), EXCLUDED_TAGS);
     }
 
     window.EnhanceFuncs["participles-mc"] = function(originalText, cohort, cohortIndex) {

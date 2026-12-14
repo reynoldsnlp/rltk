@@ -320,6 +320,21 @@
         }
     };
 
+    /**
+     * A topic's reading of `cohort`: the first reading that passes `isTarget`,
+     * if no reading has a tag in `excludedTags`. When CG3 failed, the readings
+     * were not disambiguated, so only the target reading itself must lack them.
+     * Topic filters pass when there is one; enhancers build items from it.
+     */
+    window.RLTKUtils.findTargetReading = function(cohort, isTarget, excludedTags) {
+        const readings = (cohort.rs || []).filter(r => r.ts);
+        const excluded = r => r.ts.some(tag => excludedTags.includes(tag));
+        if (window.RLTKAnalysisContext && window.RLTKAnalysisContext.cg3Failed) {
+            return readings.find(r => isTarget(r) && !excluded(r));
+        }
+        return readings.some(excluded) ? undefined : readings.find(isTarget);
+    };
+
     // Namespaces the topic files register their filters and enhancers in
     window.EnhanceFuncs = window.EnhanceFuncs || {};
     window.FilterFuncs = window.FilterFuncs || {};

@@ -14,11 +14,14 @@
     // POS Regex from Java implementation
     const posRegex = /^(N|A|V|Pron|Det|Num|Num\+Ord|Abbr|Adv.*|CC|CS|Interj|Paren|Pcle|Po|Pr)$/;
 
+    // The first reading that matches the POS pattern
+    function getPhoneticReading(cohort) {
+        return (cohort.rs || []).find(r => r.ts && r.ts.some(tag => posRegex.test(tag)));
+    }
+
     // Phonetics filter function
     window.FilterFuncs.phonetics = function(cohort) {
-        if (!cohort.rs || cohort.rs.length === 0) return false;
-        // Check if any reading matches the POS pattern
-        return cohort.rs.some(r => r.ts && r.ts.some(tag => posRegex.test(tag)));
+        return !!getPhoneticReading(cohort);
     };
 
     // Helper to get phonetics
@@ -86,7 +89,7 @@
         span.style.fontWeight = 'bold';
 
         (async () => {
-            const reading = cohort.rs[0];
+            const reading = getPhoneticReading(cohort);
             if (!reading) return;
             const phonetic = await getPhonetics(reading.l, reading.ts);
             if (phonetic) {
@@ -105,7 +108,7 @@
         // Pre-fetch phonetic
         let phonetic = null;
         (async () => {
-            const reading = cohort.rs[0];
+            const reading = getPhoneticReading(cohort);
             if (reading) {
                 phonetic = await getPhonetics(reading.l, reading.ts);
             }
@@ -129,7 +132,7 @@
     window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex) {
         // Options: the transcription, then transcriptions with the stress moved
         const options = (async () => {
-            const reading = cohort.rs[0];
+            const reading = getPhoneticReading(cohort);
             const correctPhonetic = reading && await getPhonetics(reading.l, reading.ts);
             return correctPhonetic ? [correctPhonetic, ...await generatePhoneticDistractors(originalText)] : [];
         })();

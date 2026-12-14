@@ -189,7 +189,17 @@
     }
 
     function buildRootHighlightedSpan(originalText, roots, enableTooltip = true) {
-        const normalizedText = normalizeText(originalText);
+        // Normalizing drops stress marks, so keep each normalized character's
+        // index in originalText (plus its end) to slice originalText by.
+        let normalizedText = '';
+        const originalIndex = [];
+        for (let i = 0; i < originalText.length; i++) {
+            for (const ch of normalizeText(originalText[i])) {
+                normalizedText += ch;
+                originalIndex.push(i);
+            }
+        }
+        originalIndex.push(originalText.length);
         let cursor = 0;
         const matches = [];
 
@@ -198,8 +208,8 @@
             if (!normalizedRoot) return;
             const index = normalizedText.indexOf(normalizedRoot, cursor);
             if (index === -1) return;
-            matches.push({ start: index, end: index + normalizedRoot.length, definition: entry.definition });
             cursor = index + normalizedRoot.length;
+            matches.push({ start: originalIndex[index], end: originalIndex[cursor], definition: entry.definition });
         });
 
         if (matches.length === 0) {
