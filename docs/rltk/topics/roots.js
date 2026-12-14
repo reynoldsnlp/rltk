@@ -299,93 +299,29 @@
         return span;
     };
 
-    window.EnhanceFuncs["roots-mc"] = function(originalText, cohort, cohortIndex, isCorrect) {
-        if (!isCorrect) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
+    window.EnhanceFuncs["roots-mc"] = function(originalText, cohort, cohortIndex) {
         const rootReading = findRootReading(cohort);
-        if (!rootReading) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
+        if (!rootReading) return document.createTextNode(originalText);
 
         const { reading, roots } = rootReading;
         const primaryRoot = roots.find(entry => !isMultiDefinition(entry.definition));
-        if (!primaryRoot) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
+        if (!primaryRoot) return document.createTextNode(originalText);
         const correctMeaning = stripRootLabel(primaryRoot.definition);
 
-        const container = document.createElement('span');
-        container.className = `ʁ ʁ${cohortIndex} ʁ-root-mc`;
+        // Options: the root's meaning first, then other roots' meanings
+        // (deduped here so the minimum-count check sees distinct options)
+        const options = [...new Set(buildDistractorDefinitions(primaryRoot.root, primaryRoot.definition, 4)
+            .map(stripRootLabel)
+            .filter(Boolean))];
+        if (options.length < 5 || !correctMeaning) return document.createTextNode(originalText);
+
+        const container = window.RLTKUtils.mcItem('ʁ-root-mc', originalText, cohortIndex, options,
+            { placeholder: `${normalizeText(primaryRoot.root).toUpperCase()}?` });
+        const select = container.querySelector('select');
 
         const wordSpan = buildRootHighlightedSpan(originalText, [primaryRoot], false);
         wordSpan.classList.add('rltk-root-mc-word');
-
-        const select = document.createElement('select');
-        const promptRoot = normalizeText(primaryRoot.root).toUpperCase();
-        const promptText = `${promptRoot}?`;
-        const width = window.RLTKUtils.getResponsiveWidth(promptText, 1);
-        select.style.cssText = window.RLTKUtils.getBaseFormStyles(width);
-        window.RLTKUtils.addStopPropagationListeners(select);
-
-        const placeholder = document.createElement('option');
-        placeholder.value = '';
-        placeholder.textContent = promptText;
-        placeholder.selected = true;
-        select.appendChild(placeholder);
-
-        const options = buildDistractorDefinitions(primaryRoot.root, primaryRoot.definition, 4)
-            .map(stripRootLabel)
-            .filter(Boolean);
-        const uniqueOptions = Array.from(new Set(options));
-        if (uniqueOptions.length < 5) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
-        uniqueOptions.forEach((definition, index) => {
-            const opt = document.createElement('option');
-            opt.value = definition;
-            opt.textContent = definition;
-            opt.dataset.isCorrect = definition === correctMeaning;
-            select.appendChild(opt);
-        });
-
-        const optionElements = Array.from(select.options).slice(1);
-        optionElements.sort(() => Math.random() - 0.5);
-        select.innerHTML = '';
-        select.appendChild(placeholder);
-        optionElements.forEach(opt => select.appendChild(opt));
-
-        placeholder.selected = true;
-        select.selectedIndex = 0;
-
-        select.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            if (!selectedOption || !selectedOption.value) return;
-
-            const isCorrectAnswer = selectedOption.dataset.isCorrect === 'true';
-            if (isCorrectAnswer) {
-                const correctSpan = window.RLTKUtils.createSuccessSpan(
-                    originalText,
-                    cohortIndex,
-                    'ʁ-root-mc-correct'
-                );
-                container.parentNode.replaceChild(correctSpan, container);
-            } else {
-                window.RLTKUtils.showIncorrectFeedback(this, () => {
-                    this.selectedIndex = 0;
-                });
-            }
-        });
+        container.prepend(wordSpan);
 
         const rootHighlight = wordSpan.querySelector('.rltk-root-fragment');
         if (rootHighlight) {
@@ -402,8 +338,6 @@
             });
         }
 
-        container.appendChild(wordSpan);
-        container.appendChild(select);
         container.setAttribute('data-readings', JSON.stringify([reading]));
         return container;
     };

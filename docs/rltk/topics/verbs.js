@@ -70,248 +70,35 @@
         return span;
     };
 
-    window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex, isCorrect) {
-        if (!isCorrect) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
+    window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex) {
         const reading = cohort.rs.find(r => r.ts && r.ts.includes('V'));
-        if (!reading || !reading.l) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
-        const baseForm = reading.l;
-        const container = document.createElement('span');
-        container.className = `ʁ ʁ${cohortIndex} ʁ-verb-mc`;
-        const select = createMultipleChoiceSelect(originalText);
-
-        generateVerbDistractors(baseForm, reading.ts, originalText).then(options => {
-            if (options.length <= 1) {
-                container.textContent = originalText;
-                return;
-            }
-            populateSelectOptions(select, options);
-        }).catch(error => {
-            console.error('Error generating distractors:', error);
-            container.textContent = originalText;
-        });
-
-        handleMultipleChoiceSelection(select, container, originalText, cohortIndex);
-        container.appendChild(select);
-        return container;
+        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return window.RLTKUtils.mcItem('ʁ-verb-mc', originalText, cohortIndex,
+            generateVerbDistractors(reading.l, reading.ts, originalText));
     };
 
-    window.EnhanceFuncs["verbs-cloze"] = function(originalText, cohort, cohortIndex, isCorrect) {
-        if (!isCorrect) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
+    window.EnhanceFuncs["verbs-cloze"] = function(originalText, cohort, cohortIndex) {
         const reading = cohort.rs.find(r => r.ts && r.ts.includes('V'));
-        if (!reading || !reading.l) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
-        const lemma = reading.l;
-        const wrapper = document.createElement('span');
-        wrapper.className = `ʁ ʁ${cohortIndex} ʁ-verb-cloze-wrapper`;
-        const container = document.createElement('span');
-        container.className = `ʁ-verb-cloze`;
-
-        const prompt = window.RLTKUtils.createLemmaPrompt(lemma);
-        const input = createClozeInput(originalText);
-
-        container.appendChild(input);
-        wrapper.appendChild(prompt);
-        wrapper.appendChild(container);
-        return wrapper;
+        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return window.RLTKUtils.clozeItem('ʁ-verb-cloze', originalText, cohortIndex, reading.l);
     };
-
-    // Helper functions
-    function createMultipleChoiceSelect(originalText) {
-        const select = document.createElement('select');
-        const width = window.RLTKUtils.getResponsiveWidth(originalText);
-        select.style.cssText = window.RLTKUtils.getBaseFormStyles(width, 'margin-left: 1.2ch;');
-        window.RLTKUtils.addStopPropagationListeners(select);
-
-        const placeholderOption = document.createElement('option');
-        placeholderOption.value = '';
-        placeholderOption.textContent = '?';
-        placeholderOption.selected = true;
-        select.appendChild(placeholderOption);
-        return select;
-    }
-
-    function populateSelectOptions(select, options) {
-        options.forEach((form, index) => {
-            const optionElement = document.createElement('option');
-            optionElement.value = form;
-            optionElement.textContent = form;
-            optionElement.dataset.isCorrect = index === 0;
-            select.appendChild(optionElement);
-        });
-
-        const optionElements = Array.from(select.options).slice(1);
-        optionElements.sort(() => Math.random() - 0.5);
-
-        const placeholder = select.options[0];
-        select.innerHTML = '';
-        select.appendChild(placeholder);
-        optionElements.forEach(opt => select.appendChild(opt));
-
-        placeholder.selected = true;
-        select.selectedIndex = 0;
-    }
-
-    function handleMultipleChoiceSelection(select, container, originalText, cohortIndex) {
-        select.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            if (!selectedOption || !selectedOption.value) return;
-
-            const isCorrect = selectedOption.dataset.isCorrect === 'true';
-            if (isCorrect) {
-                const correctSpan = window.RLTKUtils.createSuccessSpan(
-                    originalText, cohortIndex, 'ʁ-verb-correct'
-                );
-                container.parentNode.replaceChild(correctSpan, container);
-            } else {
-                window.RLTKUtils.showIncorrectFeedback(this, () => {
-                    this.selectedIndex = 0;
-                });
-            }
-        });
-    }
-
-    function createClozeInput(originalText) {
-        const input = document.createElement('input');
-        input.type = 'text';
-        const width = window.RLTKUtils.getResponsiveWidth(originalText);
-        input.style.cssText = window.RLTKUtils.getBaseFormStyles(width);
-        input.placeholder = '?';
-        input.dataset.correctAnswer = originalText;
-        window.RLTKUtils.addStopPropagationListeners(input);
-        addClozeInputValidation(input);
-        addClozeEnterKeyHandler(input);
-        addClozeFocusHandlers(input);
-        return input;
-    }
-
-    function addClozeInputValidation(input) {
-        input.addEventListener('input', function() {
-            const userInput = this.value.trim();
-            const correctAnswer = this.dataset.correctAnswer;
-            if (userInput === '') {
-                this.style.backgroundColor = 'rgba(255, 255, 0, 0.3)';
-                return;
-            }
-            if (userInput.toLowerCase() === correctAnswer.toLowerCase()) {
-                this.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
-                this.style.borderColor = '#4CAF50';
-            } else {
-                this.style.backgroundColor = 'rgba(255, 0, 0, 0.3)';
-                this.style.borderColor = '#f44336';
-            }
-        });
-    }
-
-    function addClozeEnterKeyHandler(input) {
-        input.addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') {
-                const userInput = this.value.trim();
-                const correctAnswer = this.dataset.correctAnswer;
-                const wrapper = this.closest('.ʁ-verb-cloze-wrapper');
-                const cohortIndex = wrapper.className.match(/ʁ(\d+)/)[1];
-
-                if (userInput.toLowerCase() === correctAnswer.toLowerCase()) {
-                    const correctSpan = window.RLTKUtils.createSuccessSpan(
-                        correctAnswer, cohortIndex, 'ʁ-verb-correct'
-                    );
-                    wrapper.parentNode.replaceChild(correctSpan, wrapper);
-                } else if (userInput !== '') {
-                    const originalValue = this.value;
-                    this.value = correctAnswer;
-                    this.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
-                    this.style.borderColor = '#4CAF50';
-                    this.disabled = true;
-                    setTimeout(() => {
-                        this.value = originalValue;
-                        this.style.backgroundColor = 'rgba(255, 255, 0, 0.3)';
-                        this.style.borderColor = '#ccc';
-                        this.disabled = false;
-                        this.focus();
-                    }, 1500);
-                }
-            }
-        });
-    }
-
-    function addClozeFocusHandlers(input) {
-        input.addEventListener('focus', function() {
-            if (this.style.backgroundColor !== 'rgba(0, 255, 0, 0.3)') {
-                this.style.backgroundColor = 'rgba(255, 255, 0, 0.5)';
-            }
-        });
-        input.addEventListener('blur', function() {
-            if (this.style.backgroundColor !== 'rgba(0, 255, 0, 0.3)' &&
-                this.style.backgroundColor !== 'rgba(255, 0, 0, 0.3)') {
-                this.style.backgroundColor = 'rgba(255, 255, 0, 0.3)';
-            }
-        });
-    }
 
     const PERSONS = ['Sg1', 'Sg2', 'Sg3', 'Pl1', 'Pl2', 'Pl3'];
     const PAST_AGREEMENT = [['Msc', 'Sg'], ['Fem', 'Sg'], ['Neu', 'Sg'], ['MFN', 'Pl']];
 
     // Distractors: the same verb in the other persons (or, in the past tense,
     // other genders/numbers), made by swapping only those tags in the reading's own tags.
-    async function generateVerbDistractors(baseForm, originalTags, correctForm) {
-        const distractors = [correctForm];
+    function generateVerbDistractors(baseForm, originalTags, correctForm) {
         const tags = originalTags.filter(t => !t.startsWith('<') && !t.startsWith('Err/'));
         const p = tags.findIndex(t => PERSONS.includes(t));
         const pst = tags.indexOf('Pst');
         let variants = [];
         if (p !== -1) {
-            variants = PERSONS.map(pers => [...tags.slice(0, p), pers, ...tags.slice(p + 1)]);
+            variants = PERSONS.map(pers => tags.with(p, pers));
         } else if (pst !== -1) {
             variants = PAST_AGREEMENT.map(agr => [...tags.slice(0, pst + 1), ...agr]);
         }
-
-        for (const variant of variants) {
-            try {
-                const input = `${baseForm}+${variant.join('+')}`;
-                const generatedForms = await window.generateForms(input);
-
-                if (generatedForms && generatedForms.length > 0) {
-                    let distractor = generatedForms[0];
-                    // Handle capitalization
-                    const capType = window.RLTKUtils.detectCapitalization(correctForm);
-                    distractor = window.RLTKUtils.matchCapitalization(distractor, capType);
-
-                    // Normalize for comparison (remove accents)
-                    const normDistractor = window.RLTKUtils.removeAccents(distractor);
-                    const normCorrect = window.RLTKUtils.removeAccents(correctForm);
-
-                    // Check if distractor is different from correct form (ignoring accents)
-                    // And check if we haven't already added this distractor (ignoring accents)
-                    const isDuplicate = distractors.some(d => window.RLTKUtils.removeAccents(d) === normDistractor);
-
-                    if (normDistractor !== normCorrect && !isDuplicate) {
-                        distractors.push(distractor);
-                    }
-                }
-            } catch (e) {
-                // ignore
-            }
-        }
-
-        return distractors;
+        return window.RLTKUtils.collectDistractors(correctForm, variants.map(v => `${baseForm}+${v.join('+')}`));
     }
 
 })();

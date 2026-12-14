@@ -371,78 +371,12 @@
                 return;
             }
 
+            // Options: the stressed form first, then each other vowel stressed
             const correctForm = analysis.form;
-
-            const select = document.createElement('select');
-            const width = window.RLTKUtils.getResponsiveWidth(originalText);
-            select.style.cssText = window.RLTKUtils.getBaseFormStyles(width, 'margin-left: 1.2ch;');
-            window.RLTKUtils.addStopPropagationListeners(select);
-
-            const placeholderOption = document.createElement('option');
-            placeholderOption.value = '';
-            placeholderOption.textContent = '?';
-            placeholderOption.selected = true;
-            select.appendChild(placeholderOption);
-
-            const distractors = generateStressDistractors(correctForm);
-
-            // Filter out duplicates and ensure correct form is there
-            const options = [correctForm];
-            distractors.forEach(d => {
-                if (d !== correctForm && !options.includes(d)) {
-                    options.push(d);
-                }
-            });
-
-            if (options.length <= 1) {
-                // Should not happen if there are vowels, but just in case
-                return;
-            }
-
-            // Populate select
             const capType = window.RLTKUtils.detectCapitalization(originalText);
-            options.forEach((form, index) => {
-                const optionElement = document.createElement('option');
-                const cappedForm = window.RLTKUtils.matchCapitalization(form, capType);
-                optionElement.value = cappedForm;
-                optionElement.textContent = cappedForm;
-                optionElement.dataset.isCorrect = index === 0; // First one is correct
-                select.appendChild(optionElement);
-            });
-
-            // Shuffle
-            const optionElements = Array.from(select.options).slice(1);
-            optionElements.sort(() => Math.random() - 0.5);
-
-            const placeholder = select.options[0];
-            select.innerHTML = '';
-            select.appendChild(placeholder);
-            optionElements.forEach(opt => select.appendChild(opt));
-
-            placeholder.selected = true;
-            select.selectedIndex = 0;
-
-            // Handle selection
-            select.addEventListener('change', function() {
-                const selectedOption = this.options[this.selectedIndex];
-                if (!selectedOption || !selectedOption.value) return;
-
-                const isCorrect = selectedOption.dataset.isCorrect === 'true';
-                if (isCorrect) {
-                    const correctSpan = window.RLTKUtils.createSuccessSpan(
-                        window.RLTKUtils.matchCapitalization(correctForm, capType), cohortIndex, 'ʁ-stress-correct'
-                    );
-                    container.parentNode.replaceChild(correctSpan, container);
-                } else {
-                    window.RLTKUtils.showIncorrectFeedback(this, () => {
-                        this.selectedIndex = 0;
-                    });
-                }
-            });
-
-            container.textContent = '';
-            container.appendChild(select);
-
+            const options = [correctForm, ...generateStressDistractors(correctForm)]
+                .map(form => window.RLTKUtils.matchCapitalization(form, capType));
+            container.replaceWith(window.RLTKUtils.mcItem('ʁ-stress-mc', originalText, cohortIndex, options, { showCorrect: true }));
         })();
 
         return container;

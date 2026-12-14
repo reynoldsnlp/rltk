@@ -355,7 +355,7 @@ test.describe('Word Stress Activity', () => {
     expect(selected).toBe(true);
 
     // Correct selection replaces the container with a success span
-    const correctSpan = page.locator('.ʁ-stress-correct').first();
+    const correctSpan = page.locator('.ʁ-correct').first();
     await expect(correctSpan).toBeVisible({ timeout: 8000 });
     await expect(correctSpan).toContainText('\u0301');
   });

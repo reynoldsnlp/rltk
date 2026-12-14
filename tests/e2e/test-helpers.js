@@ -77,6 +77,38 @@ async function startActivity(sidePanelPage, topic, activity, { minDistance = 0 }
   await sidePanelPage.click('#enhance-button');
 }
 
+// Open a fixture, open its side panel, and start a reading activity on it
+// (every eligible token). Returns the side panel page.
+async function startFixtureActivity({ page, browserContext, extensionId, testInfo }, fixtureName, topic, activity) {
+  const { tabId } = await openFixture(page, browserContext, testInfo, fixtureName);
+  const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+  await startActivity(sidePanelPage, topic, activity);
+  return sidePanelPage;
+}
+
+// Distractors are generated asynchronously after the MC containers render, so
+// poll (atomically, in one wait that fits the test timeout) until the select in
+// each `#paragraphId` is populated. Returns { paragraphId: sortedOptions }.
+// A container whose select was replaced by plain text (distractor generation
+// failed) deliberately returns a string, so the caller's toEqual fails with a
+// readable message instead of the poll timing out.
+async function mcOptions(page, containerClass, paragraphIds) {
+  let options = null;
+  await expect.poll(() => page.evaluate(([cls, ids]) => {
+    const result = {};
+    for (const id of ids) {
+      const container = document.querySelector(`#${id} .${cls}`);
+      if (!container) return null;
+      const select = container.querySelector('select');
+      const values = select ? Array.from(select.options).slice(1).map(o => o.value) : null;
+      if (select && !values.length) return null;
+      result[id] = values ? values.sort() : 'fell back to plain text';
+    }
+    return result;
+  }, [containerClass, paragraphIds]).then(r => (options = r)), { timeout: 45000 }).toBeTruthy();
+  return options;
+}
+
 // Canonical "reading tutor analysis has settled" wait. The two weak signals
 // specs use today each race: ".ʁ-reading-tutor spans exist" is true mid-analysis
 // (spans stream in), and the refresh button is hidden while processing. Waiting
@@ -141,6 +173,8 @@ module.exports = {
   openFixture,
   openSidePanel,
   startActivity,
+  startFixtureActivity,
+  mcOptions,
   waitForReadingTutorSettled,
   waitForActivitySettled,
   injectSlowEnhance,

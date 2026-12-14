@@ -131,94 +131,14 @@
         return span;
     };
 
-    window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex, isCorrect) {
-        if (!isCorrect) {
-            const span = document.createElement('span');
-            span.textContent = originalText;
-            return span;
-        }
-
-        const container = document.createElement('span');
-        container.className = `ʁ ʁ${cohortIndex} ʁ-phonetic-mc`;
-        const select = document.createElement('select');
-        const width = window.RLTKUtils.getResponsiveWidth(originalText);
-        select.style.cssText = window.RLTKUtils.getBaseFormStyles(width, 'margin-left: 1.2ch;');
-        window.RLTKUtils.addStopPropagationListeners(select);
-
-        const placeholderOption = document.createElement('option');
-        placeholderOption.value = '';
-        placeholderOption.textContent = '?';
-        placeholderOption.selected = true;
-        select.appendChild(placeholderOption);
-        container.appendChild(select);
-
-        (async () => {
+    window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex) {
+        // Options: the transcription, then transcriptions with the stress moved
+        const options = (async () => {
             const reading = cohort.rs[0];
-            if (!reading) {
-                container.textContent = originalText;
-                return;
-            }
-
-            const correctPhonetic = await getPhonetics(reading.l, reading.ts);
-            if (!correctPhonetic) {
-                container.textContent = originalText;
-                return;
-            }
-
-            const distractors = await generatePhoneticDistractors(originalText);
-
-            // Filter out correct answer from distractors if present (to avoid duplicates)
-            const uniqueDistractors = distractors.filter(d => d !== correctPhonetic);
-
-            if (uniqueDistractors.length === 0) {
-                container.textContent = originalText;
-                return;
-            }
-
-            const options = [correctPhonetic, ...uniqueDistractors];
-
-            // Populate select
-            options.forEach((form, index) => {
-                const optionElement = document.createElement('option');
-                optionElement.value = form;
-                optionElement.textContent = form;
-                optionElement.dataset.isCorrect = index === 0; // First one is correct
-                select.appendChild(optionElement);
-            });
-
-            // Shuffle
-            const optionElements = Array.from(select.options).slice(1);
-            optionElements.sort(() => Math.random() - 0.5);
-
-            const placeholder = select.options[0];
-            select.innerHTML = '';
-            select.appendChild(placeholder);
-            optionElements.forEach(opt => select.appendChild(opt));
-
-            placeholder.selected = true;
-            select.selectedIndex = 0;
-
-            // Handle selection
-            select.addEventListener('change', function() {
-                const selectedOption = this.options[this.selectedIndex];
-                if (!selectedOption || !selectedOption.value) return;
-
-                const isCorrect = selectedOption.dataset.isCorrect === 'true';
-                if (isCorrect) {
-                    const correctSpan = window.RLTKUtils.createSuccessSpan(
-                        correctPhonetic, cohortIndex, 'ʁ-phonetic-correct'
-                    );
-                    container.parentNode.replaceChild(correctSpan, container);
-                } else {
-                    window.RLTKUtils.showIncorrectFeedback(this, () => {
-                        this.selectedIndex = 0;
-                    });
-                }
-            });
-
+            const correctPhonetic = reading && await getPhonetics(reading.l, reading.ts);
+            return correctPhonetic ? [correctPhonetic, ...await generatePhoneticDistractors(originalText)] : [];
         })();
-
-        return container;
+        return window.RLTKUtils.mcItem('ʁ-phonetic-mc', originalText, cohortIndex, options, { showCorrect: true });
     };
 
     // --- Word Stress Functions (Preserved) ---
