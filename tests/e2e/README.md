@@ -38,6 +38,11 @@ pages). Three specs instead test the **companion website** (`docs/index.html` +
   **real** on-disk models from the same-origin test server (see
   `website-helpers.js`); piping a 396 MB body through `route.fulfill` is far too
   slow, so it rewrites `web/config.js` to local `/rltk/resources/models/` paths.
+- `offscreen-resources.spec.js` — opens `rltk/offscreen.html` directly as a
+  plain page (same shim, real local models) and sends messages to its handler
+  over the shim bus (`window.__RLTK_BUS__.dispatch('offscreen', …)`). Covers CG3
+  applicator reuse, recovery after a CG3 memory trap, and model-load retry
+  (a `page.route()` that fails one model fetch once). Fast: no extension, no UI.
 - `website-helpers.js` — shared setup (`openWebsite`, `analyze`,
   `serveLocalModels`, `failAllModels`).
 
@@ -158,6 +163,15 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### ✅ Offscreen WASM leak: CG3 grammar compiled per analysis (product bug)
+`vislcg3()` compiled the grammar and created an applicator on every call and never
+freed them: ~1 MB of renderer memory per analysis, for the life of the offscreen
+document (a likely contributor to "context degradation" below). Now one shared
+applicator; measured flat memory over 900 analyses and ~30% faster analysis.
+Gotcha: after a CG3 "memory access out of bounds" trap the applicator replays stale
+input into the next run, so offscreen.js replaces it after any error;
+`offscreen-resources.spec.js` catches that (the trap test fails without it).
 
 ### ✅ *"enhances long page without crashing"*: teardown closed the tab mid-Enhance (test race)
 Intermittent `Protocol error (Page.handleJavaScriptDialog): ... session closed`.
@@ -306,7 +320,8 @@ single-worker context past the timeout. Reverted roots to direct element waits.
   duplicate text using these still gets annotated.
 - 🔬 **Context degradation over long single-worker runs.** Heavy late tests can crash on
   CI (1 worker). Parallelism mitigates locally; CI stays serial-in-one-worker for memory.
-  Root cause (offscreen WASM leak/accumulation?) not investigated.
+  A CG3 per-analysis leak was fixed (see Attempt log); whether that was the whole
+  cause is not yet confirmed on CI.
 - 🔬 **Per-worker memory.** 570 MB WASM × workers is the scaling limit. Sharing/reusing the
   offscreen across workers, or trimming model memory, would raise the safe worker count.
 - 🔬 **Activity completion signal is indirect.** `waitForActivitySettled` keys off

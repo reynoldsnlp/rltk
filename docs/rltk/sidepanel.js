@@ -101,10 +101,7 @@ class RussianToolsSidePanel {
             'WASM',
             'memory',
             'tokenization',
-            'disambiguation',
-            'vislcg3',
-            'cgConv',
-            'Morphological analysis failed'
+            'disambiguation'
         ];
         const isProcessingError = processingErrorPatterns.some(pattern =>
             errorMessage.toLowerCase().includes(pattern.toLowerCase())

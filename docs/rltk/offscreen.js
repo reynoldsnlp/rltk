@@ -12,8 +12,9 @@
 
 let hfst = null;
 let cg3 = null;
-let cg3GrammarString = null;
 const cg3GrammarPath = '/disambiguator.cg3'; // wasm FS path for default CG3 grammar
+let cg3Grammar = 0; // compiled default CG3 grammar (0 = not loaded)
+let cg3Applicator = 0; // shared CG3 applicator for cg3Grammar (0 = not created)
 let tokenizer = null;  // Tokenizer for HFST (also provides morphological analysis)
 let generator = null;
 let stressGenerator = null;
@@ -63,21 +64,9 @@ function createWasmError(operation, error, context = {}) {
     return new Error(userMessage);
 }
 
-function getCg3BatchApi() {
-    if (typeof self !== 'undefined' && self.RLTKCG3Batch) {
-        return self.RLTKCG3Batch;
-    }
-    return null;
-}
-
-async function runCg3Disambiguation(input, options = {}) {
-    const runner = (chunk) => vislcg3(chunk, cg3GrammarString, options);
-    const batchApi = getCg3BatchApi();
-    if (batchApi && typeof batchApi.runCg3WithRecursiveSplit === 'function') {
-        return await batchApi.runCg3WithRecursiveSplit(input, runner);
-    }
-
-    return await runner(input);
+// RLTKCG3Batch comes from utils/cg3-batch.js, which offscreen.html always loads.
+function runCg3Disambiguation(input, options = {}) {
+    return RLTKCG3Batch.runCg3WithRecursiveSplit(input, (chunk) => vislcg3(chunk, options));
 }
 
 // CG3F_TRACE (cg3.h): keep removed readings in the output as `;`-prefixed lines and
@@ -122,24 +111,14 @@ async function loadJson(modelName) {
     if (models[modelName]) return models[modelName];
 
     console.log(`Loading JSON: ${modelName}...`);
-    try {
-        const url = chrome.runtime.getURL(`rltk/resources/models/${modelName}.json`);
-
-        let response;
-        try {
-            response = await fetch(url);
-        } catch (e) {
-            throw new Error(`Failed to fetch ${modelName} from ${url}`);
-        }
-
-        if (!response.ok) throw new Error(`Failed to fetch ${modelName} (${response.status}) from ${url}`);
-        models[modelName] = await response.json();
-        console.log(`JSON ${modelName} loaded.`);
-        return models[modelName];
-    } catch (error) {
-        console.error(`Error loading JSON ${modelName}:`, error);
-        throw error;
-    }
+    const url = chrome.runtime.getURL(`rltk/resources/models/${modelName}.json`);
+    const response = await fetch(url).catch(() => {
+        throw new Error(`Failed to fetch ${modelName} from ${url}`);
+    });
+    if (!response.ok) throw new Error(`Failed to fetch ${modelName} (${response.status}) from ${url}`);
+    models[modelName] = await response.json();
+    console.log(`JSON ${modelName} loaded.`);
+    return models[modelName];
 }
 
 /**
@@ -276,43 +255,70 @@ async function loadModelResponse(path) {
     const finalError = lastError || new Error(`Failed to load model ${name}`);
     console.error(`[RLTK model] "${name}": ALL ${urls.length} candidate URL(s) failed. Last error: ${finalError.message}`, urls);
     reportModelError(name, finalError.message);
-    throw finalError;
+    throw new Error(`Failed to load model ${name}: ${finalError.message}`);
+}
+
+// Emscripten locateFile for both WASM modules: load the .wasm from the extension.
+// (Each module gets its own config object: emscripten mutates the one it's given.)
+function locateWasm(path, scriptDirectory) {
+    return path.endsWith('.wasm') ? chrome.runtime.getURL('rltk/resources/js/' + path) : scriptDirectory + path;
 }
 
 /**
- * Initializes the HFST WASM module and loads necessary transducers.
+ * Fetches a model into the HFST virtual FS, passes its path to `parse`, and then
+ * deletes the file: the parsed model lives in the WASM heap, so the MEMFS copy
+ * would only waste memory (~400 MB for the tokenizer).
+ */
+async function loadHfstModel(path, parse) {
+    const file = '/' + path.split('/').pop();
+    const response = await loadModelResponse(path);
+    hfst.FS.writeFile(file, new Uint8Array(await response.arrayBuffer()));
+    try {
+        return parse(file);
+    } finally {
+        hfst.FS.unlink(file);
+    }
+}
+
+function loadTransducer(path) {
+    return loadHfstModel(path, (file) => {
+        const instream = new hfst.HfstInputStream(file);
+        const transducer = instream.read();
+        if (!instream.is_eof()) {
+            console.warn(`${path} contains more than one transducer. Only the first one is loaded.`);
+        }
+        instream.close();
+        return transducer;
+    });
+}
+
+/**
+ * Initializes the HFST WASM module and loads the primary transducers. Safe to
+ * call again after a failure: it only loads what is still missing.
  */
 async function initHfst() {
-    const moduleConfig = {
-        locateFile: function(path, scriptDirectory) {
-            if (path.endsWith('.wasm')) {
-                return chrome.runtime.getURL('rltk/resources/js/' + path);
-            }
-            return scriptDirectory + path;
-        }
-    };
+    if (!hfst) {
+        hfst = await createHfstModule({ locateFile: locateWasm });
+        tokenizeSettings = hfst.getDefaultTokenizeSettings();
+        tokenizeSettings.output_format = 5;  // 5 = GIELLACG format which includes morphological analysis
+        tokenizeSettings.print_all = true;
+        tokenizeSettings.print_weights = true;
+        tokenizeSettings.dedupe = true;
+        tokenizeSettings.hack_uncompose = true;
+    }
 
-    // Initialize HFST module
-    hfst = await createHfstModule(moduleConfig);
-    console.log('    ...HFST module loaded as `hfst`');
-
-    tokenizeSettings = hfst.getDefaultTokenizeSettings();
-    tokenizeSettings.output_format = 5;  // 5 = GIELLACG format which includes morphological analysis
-    tokenizeSettings.print_all = true;
-    tokenizeSettings.print_weights = true;
-    tokenizeSettings.dedupe = true;
-    tokenizeSettings.hack_uncompose = true;
-    console.log('Tokenize settings:', tokenizeSettings);
-
-    // Load the primary transducers in parallel. g2p and the L2 analyser are
-    // intentionally excluded — they load on demand (ensureG2p / ensureL2Analyser).
-    const loadPromises = [
-        loadTransducer("rltk/resources/models/generator-gt-norm.hfstol", `generator`).then(res => generator = res),
-        loadTransducer("rltk/resources/models/generator-gt-norm.accented.hfstol", `stressGenerator`).then(res => stressGenerator = res),
-        loadTokenizer("rltk/resources/models/tokeniser-disamb-gt-desc.pmhfst").then(res => tokenizer = res)
-    ];
-
-    await Promise.all(loadPromises);
+    // Load in parallel. g2p and the L2 analyser are intentionally excluded — they
+    // load on demand (ensureG2p / ensureL2Analyser). allSettled (not all) so a
+    // retry never starts a second copy of a load that is still in flight.
+    const results = await Promise.allSettled([
+        generator || loadTransducer("rltk/resources/models/generator-gt-norm.hfstol").then(t => { generator = t; }),
+        stressGenerator || loadTransducer("rltk/resources/models/generator-gt-norm.accented.hfstol").then(t => { stressGenerator = t; }),
+        tokenizer || loadHfstModel("rltk/resources/models/tokeniser-disamb-gt-desc.pmhfst", (file) => {
+            tokenizer = hfst.createPmatchContainer(file);
+        })
+    ]);
+    const failure = results.find(r => r.status === 'rejected');
+    if (failure) throw failure.reason;
 }
 
 // On-demand loaders for the models excluded from the primary batch. Each is
@@ -323,7 +329,7 @@ async function ensureG2p() {
     if (g2pInitPromise) return g2pInitPromise;
     g2pInitPromise = (async () => {
         if (!hfst) await initWasmTools();
-        g2p = await loadTransducer("rltk/resources/models/g2p.hfstol", `g2p`);
+        g2p = await loadTransducer("rltk/resources/models/g2p.hfstol");
     })().catch((e) => { g2pInitPromise = null; throw e; });
     return g2pInitPromise;
 }
@@ -334,293 +340,111 @@ async function ensureL2Analyser() {
     if (l2InitPromise) return l2InitPromise;
     l2InitPromise = (async () => {
         if (!hfst) await initWasmTools();
-        l2Analyser = await loadTransducer("rltk/resources/models/analyser-gt-desc-L2.hfstol", `l2Analyser`);
+        l2Analyser = await loadTransducer("rltk/resources/models/analyser-gt-desc-L2.hfstol");
     })().catch((e) => { l2InitPromise = null; throw e; });
     return l2InitPromise;
 }
 
 /**
- * Initializes the CG3 WASM module and loads the grammar.
+ * Initializes the CG3 WASM module, loads the default grammar, and creates the
+ * shared applicator. Safe to call again after a failure.
  */
 async function initCg3() {
-    const moduleConfig = {
-        locateFile: function(path, scriptDirectory) {
-            if (path.endsWith('.wasm')) {
-                return chrome.runtime.getURL('rltk/resources/js/' + path);
-            }
-            return scriptDirectory + path;
-        }
-    };
-
-    // Initialize CG3 module
-    cg3 = await createCG3Module(moduleConfig);
-    console.log('    ...CG3 module loaded as `cg3`');
-
-    try {
-        console.log('testing vislcg3()...');
-        console.log(await test_vislcg3()); // Ensure vislcg3 works
-    } catch (error) {
-        console.error('Error in vislcg3 test:', error);
+    if (!cg3) cg3 = await createCG3Module({ locateFile: locateWasm });
+    if (!cg3Applicator) {
+        const response = await loadModelResponse('rltk/resources/models/disambiguator.cg3');
+        cg3.FS.writeFile(cg3GrammarPath, await response.text(), { encoding: 'utf8' });
+        createCg3Applicator();
     }
-
-    try {
-        console.log('testing cgConv()...');
-        console.log(await testCgConv()); // Ensure cgConv works
-    } catch (error) {
-        console.error('Error in cgConv test:', error);
-    }
-
-    // Retrieve the CG3 grammar string
-    const response = await loadModelResponse('rltk/resources/models/disambiguator.cg3');
-    cg3GrammarString = await response.text();
-    cg3.FS.writeFile(cg3GrammarPath, cg3GrammarString, { encoding: 'utf8' });
-    console.log('CG3 grammar loaded successfully');
 }
 
-async function initWasmTools() {
+// Compiles the default grammar once; the applicator is reused for every run.
+function createCg3Applicator() {
+    cg3Grammar = cg3.cwrap('cg3_grammar_load', 'number', ['string'])(cg3GrammarPath);
+    if (!cg3Grammar) throw new Error('Failed to load CG3 grammar');
+    cg3Applicator = cg3.cwrap('cg3_applicator_create', 'number', ['number'])(cg3Grammar);
+    if (!cg3Applicator) throw new Error('Failed to create CG3 applicator');
+}
+
+// The applicator does not own the grammar, so both are freed (applicator first).
+function freeCg3Applicator() {
+    try {
+        cg3.cwrap('cg3_applicator_free', null, ['number'])(cg3Applicator);
+        cg3.cwrap('cg3_grammar_free', null, ['number'])(cg3Grammar);
+    } catch (error) {
+        console.warn('Failed to free CG3 applicator/grammar:', error);
+    }
+    cg3Applicator = 0;
+    cg3Grammar = 0;
+}
+
+/**
+ * Loads everything analysis needs. Concurrent callers share one attempt; a
+ * failed attempt is forgotten so the next request retries.
+ */
+function initWasmTools() {
     // g2p and the L2 analyser are NOT part of the primary batch — they are loaded
     // on demand (see ensureG2p / ensureL2Analyser) because g2p is only used by the
     // phonetics activity and the L2 analyser (the largest model) only by the
     // Writing tutor.
-    const hfstToolsReady = hfst !== null && generator !== null && stressGenerator !== null && tokenizer !== null;
-    const cg3Ready = cg3 !== null;
-
-    if (hfstToolsReady && cg3Ready) return;
-
-    // If initialization is already in progress, wait for it
-    if (initializationPromise !== null) {
-        return await initializationPromise;
-    }
-
-    console.log('Loading WASM modules...');
-
-    // Create and store the initialization promise
-    initializationPromise = (async () => {
-        try {
-            if (!hfstToolsReady) {
-                await initHfst();
-            }
-
-            if (!cg3Ready) {
-                await initCg3();
-            }
-        } catch (error) {
+    if (!initializationPromise) {
+        initializationPromise = (async () => {
+            await initHfst();
+            await initCg3();
+        })().catch((error) => {
             console.error('Failed to initialize WASM modules:', error);
             initializationPromise = null;
             throw error;
-        }
-    })();
-
-    return await initializationPromise;
+        });
+    }
+    return initializationPromise;
 }
 
-
-async function vislcg3(input_stream, grammar = cg3GrammarString, { trace = false } = {}) {
-    if (!cg3) {
-        throw new Error('CG3 module not initialized');
-    }
-
-    const timestamp = Date.now();
-    const randomFloat = Math.random();
-    const tmpFilename = `/tmp/vislcg3-${timestamp}-${randomFloat}`;
-    const grammarFile = `${tmpFilename}.cg3`;
-    cg3.FS.writeFile(grammarFile, grammar, { encoding: 'utf8' });
-    const inputFile = `${tmpFilename}.in`;
-    const outputFile = `${tmpFilename}.out`;
-    cg3.FS.writeFile(inputFile, input_stream, { encoding: 'utf8' });
-
-    const cg3_grammar_load = cg3.cwrap('cg3_grammar_load', 'number', ['string']);
-    const cg3_applicator_create = cg3.cwrap('cg3_applicator_create', 'number', ['number']);
-    const cg3_run_grammar_on_text_fns = cg3.cwrap('cg3_run_grammar_on_text_fns', null, ['number', 'string', 'string']);
-
-    const grammar_ptr = cg3_grammar_load(grammarFile);
-    if (grammar_ptr === 0) throw new Error('Failed to load CG3 grammar');
-
-    const applicator_ptr = cg3_applicator_create(grammar_ptr);
-    if (applicator_ptr === 0) throw new Error('Failed to create CG3 applicator');
-    if (trace) cg3.cwrap('cg3_applicator_setflags', null, ['number', 'number'])(applicator_ptr, CG3F_TRACE);
-
-    cg3_run_grammar_on_text_fns(applicator_ptr, inputFile, outputFile);
-    const output_stream = cg3.FS.readFile(outputFile, { encoding: 'utf8' });
-
-    cg3.FS.unlink(grammarFile);
-    cg3.FS.unlink(inputFile);
-    cg3.FS.unlink(outputFile);
-
-    return output_stream;
-}
-
-
-async function test_vislcg3() {
-    const testInput = '"<woærd>"\n\t"woørd" tag\n\t"woård" nottag\n';
-    const testGrammar = 'DELIMITERS = "<.>"; SELECT (tag) ;';
-    return await vislcg3(testInput, testGrammar);
-}
-
-
-async function cgConv(input_stream, options = {}) {
-    if (!cg3) {
-        throw new Error('CG3 module not initialized');
-    }
-
-    // Default options
-    const {
-        input_format = 'auto',   // 'auto', 'cg', 'niceline', 'apertium', 'fst', 'plain', 'jsonl'
-        output_format = 'cg',    // 'cg', 'niceline', 'apertium', 'fst', 'plain', 'jsonl'
-        unicode_tags = false,
-        pipe_deleted = false,
-        no_break = false,
-        parse_dep = false,
-        add_tags = false,
-        sub_ltr = false,
-        mapping_prefix = null,
-        sub_delimiter = null,
-        fst_wtag = null,
-        fst_wfactor = null
-    } = options;
-
-    const formatMap = {
-        'cg': 1,
-        'niceline': 2,
-        'apertium': 3,
-        'fst': 5,
-        'plain': 6,
-        'jsonl': 7
-    };
-
-    const cg3_detect_sformat_buffer = cg3.cwrap('cg3_detect_sformat_buffer', 'number', ['string', 'number']);
-    const cg3_sconverter_create = cg3.cwrap('cg3_sconverter_create', 'number', ['number', 'number']);
-    const cg3_sconverter_run_fns = cg3.cwrap('cg3_sconverter_run_fns', null, ['number', 'string', 'string']);
-    const cg3_sconverter_free = cg3.cwrap('cg3_sconverter_free', null, ['number']);
-
-    let input_fmt;
-    if (input_format === 'auto') {
-        input_fmt = cg3_detect_sformat_buffer(input_stream, input_stream.length);
-        if (input_fmt === 0) { // CG3SF_INVALID
-            throw new Error('Could not detect input format');
-        }
-    } else {
-        input_fmt = formatMap[input_format];
-        if (!input_fmt) {
-            throw new Error(`Unknown input format: ${input_format}`);
-        }
-    }
-
-    const output_fmt = formatMap[output_format];
-    if (!output_fmt) {
-        throw new Error(`Unknown output format: ${output_format}`);
-    }
-
-    const converter = cg3_sconverter_create(input_fmt, output_fmt);
-    if (converter === 0) {
-        throw new Error('Failed to create format converter');
-    }
-
+/**
+ * Runs a libcg3 file-to-file function `fn(handle, inPath, outPath)` on a string.
+ * Synchronous, so fixed temp paths can't collide.
+ */
+function runCg3OnText(fn, handle, input) {
+    const inPath = '/tmp/cg3.in';
+    const outPath = '/tmp/cg3.out';
     try {
-        // Set converter options if needed
-        // Note: The libcg3 API doesn't expose all the FormatConverter options directly,
-        // so some advanced options from cg-conv might not be available through the C API
-
-        const timestamp = Date.now();
-        const randomFloat = Math.random();
-        const tmpFilename = `/tmp/cgconv-${timestamp}-${randomFloat}`;
-        const inputFile = `${tmpFilename}.in`;
-        const outputFile = `${tmpFilename}.out`;
-
-        cg3.FS.writeFile(inputFile, input_stream, { encoding: 'utf8' });
-        cg3_sconverter_run_fns(converter, inputFile, outputFile);
-        const output_stream = cg3.FS.readFile(outputFile, { encoding: 'utf8' });
-
-        cg3.FS.unlink(inputFile);
-        cg3.FS.unlink(outputFile);
-
-        return output_stream;
-
+        cg3.FS.writeFile(inPath, input, { encoding: 'utf8' });
+        cg3.cwrap(fn, null, ['number', 'string', 'string'])(handle, inPath, outPath);
+        return cg3.FS.readFile(outPath, { encoding: 'utf8' });
     } finally {
-        cg3_sconverter_free(converter);
+        for (const path of [inPath, outPath]) {
+            try { cg3.FS.unlink(path); } catch (e) { /* never created */ }
+        }
     }
 }
 
-
-async function testCgConv() {
-    const testInput = '"<woærd>"\n\t"woørd" tag\n\t"woård" nottag\n';
-    return await cgConv(testInput, {input_format: "cg", output_format: 'jsonl'});
-}
-
-
-async function loadTransducer(transducerPath, transducerName) {
+function vislcg3(input, { trace = false } = {}) {
+    if (!cg3) throw new Error('CG3 module not initialized');
+    // Rebuilt after a failure (see below).
+    if (!cg3Applicator) createCg3Applicator();
+    cg3.cwrap('cg3_applicator_setflags', null, ['number', 'number'])(cg3Applicator, trace ? CG3F_TRACE : 0);
     try {
-        const response = await loadModelResponse(transducerPath);
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        const data = new Uint8Array(arrayBuffer);
-
-        const transducerFilePath = `/${transducerName}.hfstol`;
-        hfst.FS.writeFile(transducerFilePath, data);
-
-        let instream = new hfst.HfstInputStream(transducerFilePath);
-        let transducer = instream.read();
-        if (!instream.is_eof()) {  // If stream has not reached end-of-file
-            console.warn(`The given transducer file (${transducerPath}) contains more than one transducer. Only the first one is loaded.`);
-        }
-        instream.close();
-        console.log(`    ...Transducer ${transducerName} loaded successfully.`);
-
-        // Test: demonstrate the transducer is functioning
-        try {
-            let input = null;
-            let testResults = null;
-            if (transducerName.match(/[Gg]enerator/)) {
-                input = "работа+N+Fem+Inan+Sg+Nom";
-                testResults = transducer.lookup(input)[0][0].join('');
-            } else if (transducerName === 'g2p') {
-                input = "рабо́та";
-                testResults = transducer.lookup(input)[0][0].join('');
-            }
-            console.log(`Test lookup for "${transducerName}" with input "${input}":`, testResults);
-        } catch (e) {
-            console.warn(`Test lookup failed for transducer "${transducerName}":`, e);
-        }
-
-        return transducer;
+        return runCg3OnText('cg3_run_grammar_on_text_fns', cg3Applicator, input);
     } catch (error) {
-        console.error(`Error loading transducer ${transducerName}:`, error);
-        return null;
+        // A WASM trap (e.g. "memory access out of bounds") can leave the
+        // applicator corrupt, so free it and build a new one on the next call.
+        freeCg3Applicator();
+        throw error;
     }
 }
 
-async function loadTokenizer(tokPath) {
-    console.log(`Loading tokenizer/analyzer from ${tokPath}...`);
+// CG3 stream formats (cg3.h cg3_sformat).
+const CG3SF_CG = 1;
+const CG3SF_JSONL = 7;
+
+function cgToJsonl(input) {
+    if (!cg3) throw new Error('CG3 module not initialized');
+    const converter = cg3.cwrap('cg3_sconverter_create', 'number', ['number', 'number'])(CG3SF_CG, CG3SF_JSONL);
+    if (!converter) throw new Error('Failed to create format converter');
     try {
-        const response = await loadModelResponse(tokPath);
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        const data = new Uint8Array(arrayBuffer);
-
-        const tokenizerFilePath = "/tokenizer.pmhfst";
-        hfst.FS.writeFile(tokenizerFilePath, data);
-        console.log(`Tokenizer file written to HFST FS at ${tokenizerFilePath}`);
-
-        const pmatchContainer = hfst.createPmatchContainer(tokenizerFilePath);
-        console.log('    ...Tokenizer/analyzer loaded.');
-
-        // Test: demonstrate the tokenizer/analyzer is functioning
-        try {
-            const testText = "работа";
-            const testOutput = pmatchContainer.tokenize(testText, tokenizeSettings);
-            console.log(`Test tokenize for tokenizer with input "работа":`, testOutput);
-        } catch (e) {
-            console.warn(`Test tokenize failed for tokenizer:`, e);
-        }
-
-        return pmatchContainer;
-    } catch (error) {
-        console.error('Error loading tokenizer/analyzer:', error);
-        return null;
+        return runCg3OnText('cg3_sconverter_run_fns', converter, input);
+    } finally {
+        cg3.cwrap('cg3_sconverter_free', null, ['number'])(converter);
     }
 }
 
@@ -632,64 +456,47 @@ async function handleMorphAnalysisRequest(text, context = {}) {
     const requestContext = { ...context, input: text };
     const warnings = [];
 
+    let ambigOutput;
     try {
-        let ambigOutput;
-        try {
-            ambigOutput = tokenizer.tokenize(text, tokenizeSettings);
-        } catch (error) {
-            throw createWasmError('tokenization (HFST)', error, requestContext);
-        }
-
-        let ambigJsonl;
-        try {
-            ambigJsonl = await cgConv(ambigOutput, {
-                input_format: 'cg',
-                output_format: 'jsonl'
-            });
-        } catch (error) {
-            throw createWasmError('format conversion (ambiguous)', error, { ...requestContext, input: ambigOutput });
-        }
-        const ambigArray = normalizeCohortArray(await jsonlToJsonArray(ambigJsonl));
-
-        let disambigArray = ambigArray;
-        try {
-            const { kept, removed } = splitCg3Trace(await runCg3Disambiguation(ambigOutput, { trace: true }));
-            const disambigJsonl = await cgConv(kept, {
-                input_format: 'cg',
-                output_format: 'jsonl'
-            });
-            disambigArray = normalizeCohortArray(await jsonlToJsonArray(disambigJsonl));
-            // JSONL also emits word-less entries (e.g. for leading whitespace), so
-            // pair the per-cohort removed readings with the word cohorts only.
-            const wordCohorts = disambigArray.filter(cohort => cohort && cohort.w !== undefined);
-            if (removed.length === wordCohorts.length) {
-                wordCohorts.forEach((cohort, i) => { cohort.removed = removed[i]; });
-            }
-        } catch (error) {
-            const cg3Error = createWasmError('disambiguation (CG3)', error, { ...requestContext, input: ambigOutput });
-            warnings.push({
-                type: 'cg3',
-                stage: 'disambiguation (CG3)',
-                message: cg3Error.message,
-                sourceUrl: requestContext.sourceUrl || 'unknown',
-                inputLength: ambigOutput.length
-            });
-
-        }
-
-        return {
-            "ambigArray": ambigArray,
-            "disambigArray": disambigArray,
-            ...(warnings.length ? { warnings } : {})
-        };
+        ambigOutput = tokenizer.tokenize(text, tokenizeSettings);
     } catch (error) {
-        // Re-throw if already a processed WASM error, otherwise wrap it
-        if (error.message && error.message.includes('Check the offscreen console')) {
-            throw error;
-        }
-        console.error('Error in tokenization/morphological analysis:', error);
-        throw createWasmError('morphological analysis', error, requestContext);
+        throw createWasmError('tokenization (HFST)', error, requestContext);
     }
+
+    let ambigJsonl;
+    try {
+        ambigJsonl = cgToJsonl(ambigOutput);
+    } catch (error) {
+        throw createWasmError('format conversion (ambiguous)', error, { ...requestContext, input: ambigOutput });
+    }
+    const ambigArray = normalizeCohortArray(await jsonlToJsonArray(ambigJsonl));
+
+    let disambigArray = ambigArray;
+    try {
+        const { kept, removed } = splitCg3Trace(await runCg3Disambiguation(ambigOutput, { trace: true }));
+        disambigArray = normalizeCohortArray(await jsonlToJsonArray(cgToJsonl(kept)));
+        // JSONL also emits word-less entries (e.g. for leading whitespace), so
+        // pair the per-cohort removed readings with the word cohorts only.
+        const wordCohorts = disambigArray.filter(cohort => cohort && cohort.w !== undefined);
+        if (removed.length === wordCohorts.length) {
+            wordCohorts.forEach((cohort, i) => { cohort.removed = removed[i]; });
+        }
+    } catch (error) {
+        const cg3Error = createWasmError('disambiguation (CG3)', error, { ...requestContext, input: ambigOutput });
+        warnings.push({
+            type: 'cg3',
+            stage: 'disambiguation (CG3)',
+            message: cg3Error.message,
+            sourceUrl: requestContext.sourceUrl || 'unknown',
+            inputLength: ambigOutput.length
+        });
+    }
+
+    return {
+        "ambigArray": ambigArray,
+        "disambigArray": disambigArray,
+        ...(warnings.length ? { warnings } : {})
+    };
 }
 
 async function jsonlToJsonArray(jsonlString) {
@@ -724,7 +531,7 @@ function formatForCg3(token, analyses) {
         // Simple heuristic: split by '+'
         const parts = analysisString.split('+');
         const lemma = parts[0];
-        const tags = parts.slice(1).map(t => t.replace(/^Err\/L2_/, 'Err/L2_')); // Ensure Err tags are preserved
+        const tags = parts.slice(1);
 
         // Construct line: 	"lemma" Tag Tag
         const line = `\t"${lemma}" ${tags.join(' ')}`;
