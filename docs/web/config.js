@@ -12,7 +12,7 @@
  *
  * NOTE: the remote host(s) must send permissive CORS headers
  * (Access-Control-Allow-Origin) or the browser will block these cross-origin
- * fetches. See the plan's Risks section.
+ * fetches.
  */
 (function () {
     var GIELLA = 'https://pkg.pjj.cc/f/n/gs/giella-rus/usr/share/giella/rus';

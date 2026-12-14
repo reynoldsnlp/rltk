@@ -88,15 +88,6 @@
         return hasPair(reading.l);
     };
 
-    // Aspect subfilters
-    window.SubFilterFuncs["Impf"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Impf'));
-    };
-
-    window.SubFilterFuncs["Perf"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Perf'));
-    };
-
     // Verb tense filters
     window.FilterFuncs["verb-tense"] = function(cohort) {
         if (!cohort.rs || cohort.rs.length === 0) {
@@ -116,19 +107,6 @@
         const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
 
         return hasVerbReading && !hasExcludedReading;
-    };
-
-    // Tense subfilters
-    window.SubFilterFuncs["Pst"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Pst'));
-    };
-
-    window.SubFilterFuncs["Prs"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Prs'));
-    };
-
-    window.SubFilterFuncs["Fut"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Fut'));
     };
 
     // Enhancement functions for verb-aspect-pairs

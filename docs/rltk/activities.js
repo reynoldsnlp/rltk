@@ -55,18 +55,26 @@ class BaseActivity {
     }
 
     /**
-     * Determines if a token should be highlighted/processed based on filters.
-     * Default behavior: only highlight tokens that pass both topic and sub-filters.
+     * Whether a token passes both the topic filter and the sub-filter.
      * @param {Object} cohort - The morphological analysis cohort for the token.
-     * @param {number} cohortIndex - The index of the cohort in the text.
      */
-    shouldHighlightToken(cohort, cohortIndex) {
+    matchesFilters(cohort) {
         const topicFilterFunc = window.FilterFuncs[this.topic];
         const subfilterFunc = window.SubFilterFuncs[this.filter];
 
         return cohort.rs &&
                topicFilterFunc && topicFilterFunc(cohort) &&
                subfilterFunc && subfilterFunc(cohort);
+    }
+
+    /**
+     * Determines if a token should be highlighted/processed based on filters.
+     * Default behavior: only highlight tokens that pass both topic and sub-filters.
+     * @param {Object} cohort - The morphological analysis cohort for the token.
+     * @param {number} cohortIndex - The index of the cohort in the text.
+     */
+    shouldHighlightToken(cohort, cohortIndex) {
+        return this.matchesFilters(cohort);
     }
 
     /**
@@ -109,12 +117,7 @@ class ClickActivity extends BaseActivity {
 
     // But correctness is based on the selected filters (the target grammar feature)
     isTokenCorrect(cohort) {
-        const topicFilterFunc = window.FilterFuncs[this.topic];
-        const subfilterFunc = window.SubFilterFuncs[this.filter];
-
-        return cohort.rs &&
-               topicFilterFunc && topicFilterFunc(cohort) &&
-               subfilterFunc && subfilterFunc(cohort);
+        return this.matchesFilters(cohort);
     }
 }
 
@@ -134,14 +137,7 @@ class TargetedActivity extends BaseActivity {
      * Uses TokenSelector to space out targets appropriately.
      */
     shouldHighlightToken(cohort, cohortIndex) {
-        const topicFilterFunc = window.FilterFuncs[this.topic];
-        const subfilterFunc = window.SubFilterFuncs[this.filter];
-
-        const base = cohort.rs &&
-               topicFilterFunc && topicFilterFunc(cohort) &&
-               subfilterFunc && subfilterFunc(cohort);
-
-        if (!base) {
+        if (!this.matchesFilters(cohort)) {
             return false;
         }
 
@@ -174,11 +170,7 @@ class ActivityFactory {
                 return new ClickActivity(selections);
             case 'cloze':
             case 'mc':
-            case 'multiple-choice':
                 return new TargetedActivity(selections);
-            case 'hover':
-                // Hover is a non-density variant that applies to all tokens
-                return new BaseActivity(selections);
             case 'color':
             default:
                 return new BaseActivity(selections);

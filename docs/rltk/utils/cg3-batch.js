@@ -44,7 +44,7 @@
 
     async function runCg3WithRecursiveSplit(input, runner, options = {}) {
         const maxDepth = Number.isFinite(options.maxDepth) ? options.maxDepth : 20;
-        const cohorts = Array.isArray(options.cohorts) ? options.cohorts : splitCg3IntoCohorts(input);
+        const cohorts = splitCg3IntoCohorts(input);
 
         async function runRange(start, end, depth) {
             const slice = cohorts.slice(start, end);
@@ -71,12 +71,7 @@
         return await runRange(0, cohorts.length, 0);
     }
 
-    const api = {
-        isMemoryAccessError,
-        splitCg3IntoCohorts,
-        joinCg3Cohorts,
-        runCg3WithRecursiveSplit
-    };
+    const api = { runCg3WithRecursiveSplit };
 
     root.RLTKCG3Batch = api;
 

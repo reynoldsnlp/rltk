@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, openSidePanel, waitForActivitySettled } = require('./test-helpers');
+const { waitForFixtureTabId, openFixture, openSidePanel, waitForActivitySettled } = require('./test-helpers');
 
 
 test.describe('Nouns Click Activity', () => {
@@ -15,7 +15,7 @@ test.describe('Nouns Click Activity', () => {
     await closeNonKeepAlivePages(browserContext);
   });
 
-  async function openSidePanelForActivity(browserContext, extensionId, tabId, topicValue, activityValue) {
+  async function openSidePanelForActivity(browserContext, extensionId, tabId, topicValue, activityValue, filterValue = 'all') {
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
 
     await sidePanelPage.click('.tab-button[data-tab="reading-activities"]');
@@ -24,6 +24,7 @@ test.describe('Nouns Click Activity', () => {
       const select = document.querySelector('#activity-menu');
       return select && select.options.length > 1;
     }, { timeout: 5000 });
+    await sidePanelPage.selectOption('#filter-menu', filterValue);
     await sidePanelPage.selectOption('#activity-menu', activityValue);
     await sidePanelPage.waitForFunction(() => {
       const btn = document.getElementById('enhance-button');
@@ -60,4 +61,16 @@ test.describe('Nouns Click Activity', () => {
     // Verify we didn't navigate
     expect(page.url()).toContain('nouns-click.html');
   });
+
+  // The fixture's nouns are all singular, so the Sg sub-filter marks them correct
+  // and the Pl sub-filter marks none of them.
+  for (const [filter, expectedClass] of [['Sg', /ʁ-click-green/], ['Pl', /ʁ-click-red/]]) {
+    test(`number sub-filter ${filter} decides which nouns are correct`, async ({ page, browserContext, extensionId }, testInfo) => {
+      const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns-click.html');
+      const sidePanelPage = await openSidePanelForActivity(browserContext, extensionId, tabId, 'nouns', 'click', filter);
+
+      await waitForActivitySettled(page, sidePanelPage, { spanSelector: 'span.ʁ-click-red' });
+      await expect(page.locator('strong', { hasText: 'книга' }).locator('span.ʁ')).toHaveClass(expectedClass);
+    });
+  }
 });

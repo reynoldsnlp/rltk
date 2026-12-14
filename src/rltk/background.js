@@ -9,7 +9,6 @@
  * 5. Offscreen document management for WASM processing.
  */
 
-let offscreenCreated = false;
 const annotatedTabs = new Set();
 const activeSidePanelPorts = new Set();
 
@@ -18,22 +17,24 @@ const CONTENT_SCRIPT_FILES = [
     'rltk/utils/tokenSelector.js',
     'rltk/activities.js',
     'rltk/topics/adjectives.js',
-    'rltk/topics/adverbs.js',
     'rltk/topics/aspects.js',
     'rltk/topics/reading-tutor.js',
-    'rltk/topics/cases.js',
-    'rltk/topics/conjunctions.js',
     'rltk/topics/gerunds.js',
     'rltk/topics/nouns.js',
     'rltk/topics/participles.js',
     'rltk/topics/phonetics.js',
     'rltk/topics/prepositions.js',
-    'rltk/topics/pronouns.js',
     'rltk/topics/roots.js',
     'rltk/topics/stress.js',
     'rltk/topics/verbs.js',
     'rltk/content.js'
 ];
+
+// Side panel requests that are forwarded to the tab's content script
+const CONTENT_SCRIPT_ACTIONS = new Set([
+    'enhance', 'abort', 'restore', 'get_status',
+    'get_reading_tutor_status', 'get_reading_tutor_restore_hash', 'get_text_hash'
+]);
 
 function isAccessErrorMessage(message) {
     if (!message) return false;
@@ -63,12 +64,10 @@ async function createOffscreenDocument() {
           justification: 'HFST WASM processing requires relaxed CSP'
         });
       }
-      offscreenCreated = true;
   } catch (error) {
       if (!error.message.includes('Only a single offscreen document may be created')) {
           throw error;
       }
-      offscreenCreated = true;
   }
 
   // Wait for the offscreen document to be ready
@@ -172,7 +171,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     // Handle side panel requests to communicate with content script
-    if (request.action === 'enhance' || request.action === 'abort' || request.action === 'restore' || request.action === 'get_status' || request.action === 'get_reading_tutor_status' || request.action === 'get_reading_tutor_restore_hash' || request.action === 'get_text_hash') {
+    if (CONTENT_SCRIPT_ACTIONS.has(request.action)) {
         (async () => {
             try {
                 let tabId;
@@ -234,11 +233,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     sendResponse({ success: false, error: "No tab specified or active" });
                 }
             } catch (error) {
-                if (error.message.includes("Cannot run on this system page") ||
-                    error.message.includes("Extension manifest must request permission") ||
-                    error.message.includes("Cannot access this page")) {
-                    // Silently fail for expected permission issues
-                } else {
+                // Silently fail for expected permission issues
+                if (!isAccessErrorMessage(error.message)) {
                     console.error('Auto-injection failed:', error);
                 }
                 sendResponse({ success: false, error: error.message });
@@ -259,10 +255,9 @@ chrome.runtime.onConnect.addListener((port) => {
             // If no more side panels are open, clean up all annotated tabs
             if (activeSidePanelPorts.size === 0) {
                 (async () => {
-                    const storage = chrome.storage.session || chrome.storage.local;
                     let storedTabIds = [];
                     try {
-                        const allState = await storage.get(null);
+                        const allState = await chrome.storage.session.get(null);
                         storedTabIds = Object.keys(allState)
                             .filter((key) => key.startsWith('tabState_'))
                             .map((key) => Number(key.slice('tabState_'.length)))

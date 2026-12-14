@@ -280,9 +280,6 @@
         return span;
     };
 
-    // Backward compatibility alias (if any config still requests cloze for word-stress)
-    window.EnhanceFuncs["word-stress-cloze"] = window.EnhanceFuncs["word-stress-hover"];
-
     /**
      * When a single word is split across multiple DOM text nodes, each fragment
      * gets its own enhanced span but shares the whole word's stressed form.

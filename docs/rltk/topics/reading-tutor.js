@@ -4,8 +4,7 @@
  * This file defines the logic for the "Reading Tutor" mode.
  * It includes:
  * 1. A broad filter that accepts most words.
- * 2. Enhancement logic that makes words clickable to show morphological analysis and translations.
- * 3. Helper functions to fetch translations from the background script.
+ * 2. Enhancement logic that makes words clickable; the selected word's analysis is sent to the side panel.
  */
 
 (function() {
@@ -137,23 +136,6 @@
     // Accept any token that has readings and is a word
     window.FilterFuncs["reading-tutor"] = function(cohort) {
         return cohort && cohort.w !== undefined && cohort.rs && cohort.rs.length > 0;
-    };
-
-    // Reading Tutor enhancement function
-    window.EnhanceFuncs["reading-tutor-click"] = function(originalText, cohort, cohortIndex) {
-        const span = document.createElement('span');
-        span.className = `ʁ ʁ${cohortIndex} ʁ-reading-tutor`;
-        span.textContent = originalText;
-        span.style.cursor = 'help';
-        span.style.borderBottom = '1px dotted #666';
-
-        span.addEventListener('click', function(e) {
-            e.stopPropagation();
-            e.preventDefault();
-            showAnalysis(this, cohort);
-        });
-
-        return span;
     };
 
     // Reading Tutor enhancement function
@@ -292,122 +274,4 @@
 
         return span;
     };
-
-    /**
-     * Fetches translations for a given lemma from the background script.
-     */
-    async function getTranslations(lemma) {
-        const response = await chrome.runtime.sendMessage({
-            action: 'get_model_data',
-            modelName: 'openrussian-translations-eng',
-            key: lemma
-        });
-
-        if (response.success && response.data) {
-            const word = response.data;
-
-            // Shipped format: lemma -> { pos: "<span class=...>..." }
-            // Extract the human-readable gloss from the HTML.
-            const extractGlossFromHtml = (html) => {
-                if (typeof html !== 'string') return null;
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const spans = Array.from(doc.querySelectorAll('span')).filter(s => !s.classList.contains('rltk-pos'));
-                const parts = spans.map(s => (s.textContent || '').trim()).filter(Boolean);
-                const text = (parts.length ? parts.join(' ') : (doc.body.textContent || ''))
-                    .replace(/\s*🔊\s*/g, ' ')
-                    .replace(/\s+/g, ' ')
-                    .trim();
-                return text || null;
-            };
-
-            if (word && typeof word === 'object') {
-                const byPos = Object.values(word).map(extractGlossFromHtml).filter(Boolean);
-                return byPos.length ? byPos.join('; ') : null;
-            }
-        }
-        return null;
-    }
-
-    function showAnalysis(element, cohort) {
-        // Remove existing tooltips
-        const existing = document.querySelectorAll('.ʁ-tooltip');
-        existing.forEach(el => el.remove());
-
-        const tooltip = document.createElement('div');
-        tooltip.className = 'ʁ-tooltip';
-        tooltip.style.cssText = `
-            position: absolute;
-            background: white;
-            border: 1px solid #ccc;
-            padding: 10px;
-            border-radius: 4px;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
-            z-index: 10000;
-            font-size: 14px;
-            max-width: 300px;
-            color: #333;
-            text-align: left;
-        `;
-
-        const title = document.createElement('div');
-        title.style.fontWeight = 'bold';
-        title.style.marginBottom = '5px';
-        title.textContent = cohort.w;
-        tooltip.appendChild(title);
-
-        const list = document.createElement('ul');
-        list.style.paddingLeft = '20px';
-        list.style.margin = '0';
-
-        // Process readings
-        const uniqueLemmas = new Set();
-        cohort.rs.forEach(r => {
-            if (r.l) uniqueLemmas.add(r.l);
-        });
-
-        // Fetch translations for all unique lemmas
-        const translationPromises = Array.from(uniqueLemmas).map(async lemma => {
-            const trans = await getTranslations(lemma);
-            return { lemma, trans };
-        });
-
-        Promise.all(translationPromises).then(results => {
-            const translationsMap = {};
-            results.forEach(res => {
-                if (res.trans) translationsMap[res.lemma] = res.trans;
-            });
-
-            cohort.rs.forEach(r => {
-                const item = document.createElement('li');
-                const lemma = r.l || '?';
-                const tags = Array.isArray(r.ts) ? r.ts.join(' ') : r.ts;
-
-                let text = `${lemma} (${tags})`;
-                if (translationsMap[lemma]) {
-                    text += `: ${translationsMap[lemma]}`;
-                }
-
-                item.textContent = text;
-                list.appendChild(item);
-            });
-        });
-
-        tooltip.appendChild(list);
-
-        document.body.appendChild(tooltip);
-
-        // Position tooltip
-        const rect = element.getBoundingClientRect();
-        tooltip.style.left = `${rect.left + window.scrollX}px`;
-        tooltip.style.top = `${rect.bottom + window.scrollY + 5}px`;
-
-        // Close on click outside
-        const closeHandler = function(e) {
-            if (!tooltip.contains(e.target) && e.target !== element) {
-                tooltip.remove();
-                document.removeEventListener('click', closeHandler);
-            }
-        };
-        setTimeout(() => document.addEventListener('click', closeHandler), 0);
-    }
 })();

@@ -4,7 +4,7 @@
  * This file defines the filtering and enhancement logic for Verb activities.
  * It includes:
  * 1. Filter functions to identify verbs in the text.
- * 2. Sub-filter functions for specific verb properties (Imperfective, Perfective).
+ * 2. Sub-filters (Impf, Perf) are the shared tag filters in utils/misc.js.
  * 3. Enhancement functions for different activity types:
  *    - Color: Highlights verbs.
  *    - Click: Interactive click-to-identify.
@@ -35,15 +35,6 @@
         const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
 
         return hasVerbReading && !hasExcludedReading;
-    };
-
-    // Sub-filters for Impf and Perf
-    window.SubFilterFuncs["Impf"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Impf'));
-    };
-
-    window.SubFilterFuncs["Perf"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Perf'));
     };
 
     // Verb enhancement functions

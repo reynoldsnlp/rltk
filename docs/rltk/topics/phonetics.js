@@ -21,11 +21,6 @@
         return cohort.rs.some(r => r.ts && r.ts.some(tag => posRegex.test(tag)));
     };
 
-    // Word stress filter function
-    window.FilterFuncs["word-stress"] = function(cohort) {
-        return cohort && cohort.w !== undefined;
-    };
-
     // Helper to get phonetics
     async function getPhonetics(lemma, tags) {
         const input = `${lemma}+${tags.join('+')}`;
@@ -140,24 +135,4 @@
         })();
         return window.RLTKUtils.mcItem('ʁ-phonetic-mc', originalText, cohortIndex, options, { showCorrect: true });
     };
-
-    // --- Word Stress Functions (Preserved) ---
-
-    window.EnhanceFuncs["word-stress-color"] = function(originalText, cohort, cohortIndex) {
-        const span = document.createElement('span');
-        span.className = `ʁ ʁ${cohortIndex} ʁ-stress`;
-        span.textContent = originalText;
-        span.style.fontWeight = 'bold';
-        return span;
-    };
-
-    window.EnhanceFuncs["word-stress-click"] = function(originalText, cohort, cohortIndex) {
-        const span = document.createElement('span');
-        span.className = `ʁ ʁ${cohortIndex} ʁ-stress-click`;
-        span.textContent = originalText;
-        span.style.cursor = 'pointer';
-        span.addEventListener('click', () => alert(`Stress: ${originalText}`));
-        return span;
-    };
-
 })();

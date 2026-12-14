@@ -2,7 +2,7 @@
  * RLTK companion-website bootstrap (parent context).
  *
  * Wires the three iframes together so the unmodified extension code runs:
- *   - #rltk-offscreen-frame : rltk/offscreen.html (hidden) — eager-loads WASM + models
+ *   - #rltk-offscreen-frame : rltk/offscreen.html (hidden) — loads WASM + models, created on first Analyze
  *   - #rltk-reading-frame   : the "reading page" — content-script bundle annotates pasted text
  *   - #rltk-sidepanel-frame : rltk/sidepanel.html — the real side-panel UI
  *
@@ -22,17 +22,13 @@
         'utils/tokenSelector.js',
         'activities.js',
         'topics/adjectives.js',
-        'topics/adverbs.js',
         'topics/aspects.js',
         'topics/reading-tutor.js',
-        'topics/cases.js',
-        'topics/conjunctions.js',
         'topics/gerunds.js',
         'topics/nouns.js',
         'topics/participles.js',
         'topics/phonetics.js',
         'topics/prepositions.js',
-        'topics/pronouns.js',
         'topics/roots.js',
         'topics/stress.js',
         'topics/verbs.js',
@@ -74,8 +70,7 @@
         }).join('\n');
 
         return '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">' +
-            '<style>body{font-family:Georgia,serif;font-size:18px;line-height:1.8;margin:0;padding:24px;color:#1d2b36;}' +
-            '.rltk-web-placeholder{color:#7a8b99;font-style:italic;}</style>' +
+            '<style>body{font-family:Georgia,serif;font-size:18px;line-height:1.8;margin:0;padding:24px;color:#1d2b36;}</style>' +
             headScripts +
             '</head><body>' + paragraphs + '\n' + bodyScripts + '</body></html>';
     }
@@ -93,7 +88,6 @@
     var statusEl, barEl, barFillEl;
     var cfg = window.RLTK_WEB_CONFIG || {};
     var modelSizes = cfg.MODEL_SIZES || {};
-    var modelNames = Object.keys(cfg.MODEL_URLS || {});
     var progress = {}; // name -> {loaded,total}
 
     function formatMB(bytes) { return (bytes / (1024 * 1024)).toFixed(0) + ' MB'; }
@@ -194,7 +188,7 @@
     var offscreenCreated = false;
     var sidepanelLoaded = false;
 
-    // Lazily create the hidden offscreen frame (which eager-loads the WASM models)
+    // Lazily create the hidden offscreen frame (which loads the WASM models)
     // only when analysis is actually requested. Exposed on window.top so the shim's
     // offscreen-routing branch can trigger it on the first analysis message.
     function ensureOffscreen() {
@@ -376,7 +370,7 @@
             // happening, even on a slow first byte. Show it whenever the models
             // aren't loaded yet and there's text to analyze (which is what
             // triggers the download). Gating on readiness — not on whether the
-            // offscreen frame exists (it's created eagerly on page load) — means
+            // offscreen frame exists (it stays after a failed first load) — means
             // this fires on the first real analysis and on a retry after failure,
             // but never leaves a stuck message on a repeat click once models are
             // ready (no progress events would follow to clear it).

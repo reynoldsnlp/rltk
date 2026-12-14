@@ -5,7 +5,7 @@
  * It ensures that selected tokens are spaced out appropriately to avoid overwhelming the user
  * and to provide a balanced exercise.
  * It supports:
- * 1. Configurable density/distance between selected tokens.
+ * 1. A configurable minimum distance between selected tokens.
  * 2. Persistence of settings.
  */
 
@@ -15,20 +15,10 @@
 	// Create global namespace if missing
 	window.RLTKUtils = window.RLTKUtils || {};
 
-	// Storage key and max distance used for mapping density slider to minDistance
+	// Storage key, and the largest and default minimum distance
 	const STORAGE_KEY = 'rltk_token_selector_minDistance';
 	const MAX_MIN_DISTANCE = 10;
 	const DEFAULT_MIN_DISTANCE = 5;
-
-	// Utility mapping between density (0..100) and minDistance (0..MAX_MIN_DISTANCE)
-	function densityToMinDistance(density) {
-		const d = Math.max(0, Math.min(100, Number(density) || 0));
-		return Math.round((1 - d / 100) * MAX_MIN_DISTANCE);
-	}
-	function minDistanceToDensity(minDistance) {
-		const m = Math.max(0, Math.min(MAX_MIN_DISTANCE, Number(minDistance) || 0));
-		return Math.round((1 - m / MAX_MIN_DISTANCE) * 100);
-	}
 
 	// Load saved value or default
 	function loadMinDistance() {
@@ -41,7 +31,7 @@
 	function saveMinDistance(value) {
 		const v = Math.max(0, Math.round(value));
 		localStorage.setItem(STORAGE_KEY, String(v));
-		if (chrome && chrome.storage && chrome.storage.local) {
+		if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
 			chrome.storage.local.set({ [STORAGE_KEY]: v });
 		}
 	}
@@ -93,21 +83,6 @@
 		setMinDistance(n) {
 			this.minDistance = Math.max(0, Math.round(n));
 			saveMinDistance(this.minDistance);
-		},
-
-		// API to set density (0..100) which maps to minDistance
-		setDensity(density) {
-			const md = densityToMinDistance(density);
-			this.setMinDistance(md);
-		},
-
-		// Read helpers
-		getMinDistance() {
-			return this.minDistance;
-		},
-
-		getDensity() {
-			return minDistanceToDensity(this.minDistance);
 		}
 	};
 
@@ -115,7 +90,7 @@
 	window.RLTKUtils.TokenSelector = TokenSelector;
 
 	// Pull latest stored value from extension storage (async) to respect Options page settings.
-	if (chrome && chrome.storage && chrome.storage.local) {
+	if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
 		chrome.storage.local.get([STORAGE_KEY], (res) => {
 			const val = res && res[STORAGE_KEY];
 			if (val !== undefined && val !== null) {
@@ -130,24 +105,4 @@
 			}
 		});
 	}
-
-	// Listen for external updates (from options panel)
-	window.addEventListener('message', (ev) => {
-		try {
-			const msg = ev && ev.data;
-			if (!msg || typeof msg !== 'object') return;
-			if (msg.type === 'rltk-token-selector-update' && msg.minDistance !== undefined) {
-				TokenSelector.setMinDistance(Number(msg.minDistance));
-			}
-			if (msg.type === 'rltk-token-selector-set-density' && msg.density !== undefined) {
-				TokenSelector.setDensity(Number(msg.density));
-			}
-			if (msg.type === 'rltk-token-selector-reset') {
-				TokenSelector.setMinDistance(DEFAULT_MIN_DISTANCE);
-				TokenSelector.reset();
-			}
-		} catch (e) {
-			/* ignore */
-		}
-	}, false);
 })();

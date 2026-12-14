@@ -4,7 +4,7 @@
  * This file defines the filtering and enhancement logic for Noun activities.
  * It includes:
  * 1. Filter functions to identify nouns in the text.
- * 2. Sub-filter functions for specific noun properties (Singular, Plural).
+ * 2. Sub-filters (Sg, Pl) are the shared tag filters in utils/misc.js.
  * 3. Enhancement functions for different activity types:
  *    - Color: Highlights nouns.
  *    - Click: Interactive click-to-identify.
@@ -39,15 +39,6 @@
         }
 
         return hasNounReading && !hasExcludedReading;
-    };
-
-    // Sub-filters for singular and plural
-    window.SubFilterFuncs["Sg"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Sg'));
-    };
-
-    window.SubFilterFuncs["Pl"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('Pl'));
     };
 
 

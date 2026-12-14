@@ -4,8 +4,8 @@
  * The website runs the *unmodified* extension code (sidepanel.js, content.js,
  * offscreen.js, and the content-script bundle) inside same-origin iframes. Those
  * scripts assume the Chrome extension APIs exist. This shim recreates just enough
- * of `chrome.runtime`, `chrome.tabs`, `chrome.storage`, `chrome.permissions`, and
- * `chrome.offscreen` to make them run on a plain page, and routes messages between
+ * of `chrome.runtime`, `chrome.tabs`, `chrome.storage`, and `chrome.permissions`
+ * to make them run on a plain page, and routes messages between
  * the four contexts exactly the way the extension's background.js does.
  *
  * Contexts (all same-origin, so they share one message bus on window.top):
@@ -114,7 +114,7 @@
     var myListeners = bus.contexts[ctx];
 
     // ---- Action routing (mirrors background.js) ------------------------------
-    var OFFSCREEN_ACTIONS = { morph_analysis: 1, generate: 1, analyze_l2: 1, get_model_data: 1, ping_offscreen: 1 };
+    var OFFSCREEN_ACTIONS = { morph_analysis: 1, generate: 1, analyze_l2: 1, get_model_data: 1 };
     var CONTENT_FORWARD_ACTIONS = {
         enhance: 1, abort: 1, restore: 1, get_status: 1,
         get_reading_tutor_status: 1, get_reading_tutor_restore_hash: 1, get_text_hash: 1
@@ -195,6 +195,12 @@
         });
     }
 
+    // Chrome APIs answer through a callback when one is given, else a promise.
+    function cbOrPromise(result, cb) {
+        if (typeof cb === 'function') { cb(result); return; }
+        return Promise.resolve(result);
+    }
+
     // ---- Event-listener helper (supports addListener/removeListener) ---------
     function makeEvent(store) {
         return {
@@ -257,27 +263,11 @@
                     var v = read(list[i]);
                     if (v !== undefined) result[list[i]] = v;
                 }
-                if (typeof cb === 'function') { cb(result); return; }
-                return Promise.resolve(result);
+                return cbOrPromise(result, cb);
             },
             set: function (obj, cb) {
                 for (var k in obj) { if (obj.hasOwnProperty(k)) write(k, obj[k]); }
-                if (typeof cb === 'function') { cb(); return; }
-                return Promise.resolve();
-            },
-            remove: function (keys, cb) {
-                var list = Array.isArray(keys) ? keys : [keys];
-                for (var i = 0; i < list.length; i++) {
-                    try { localStorage.removeItem(STORAGE_PREFIX + list[i]); } catch (e) {}
-                }
-                if (typeof cb === 'function') { cb(); return; }
-                return Promise.resolve();
-            },
-            clear: function (cb) {
-                var ks = allKeys();
-                for (var i = 0; i < ks.length; i++) { try { localStorage.removeItem(STORAGE_PREFIX + ks[i]); } catch (e) {} }
-                if (typeof cb === 'function') { cb(); return; }
-                return Promise.resolve();
+                return cbOrPromise(undefined, cb);
             }
         };
     }
@@ -307,41 +297,24 @@
         runtime: {
             id: RUNTIME_ID,
             lastError: undefined,
-            sendMessage: function (a, b, c) {
-                // Support (message), (message, cb), (extId, message, cb) — we only
-                // need the single-arg / message+callback forms in practice.
-                var message, cb;
-                if (typeof a === 'string' && typeof b === 'object') { message = b; cb = c; }
-                else { message = a; cb = (typeof b === 'function') ? b : c; }
+            sendMessage: function (message, cb) {
                 var p = runtimeSendMessage(message);
                 if (typeof cb === 'function') { p.then(cb, function () { cb(undefined); }); return; }
                 return p;
             },
             onMessage: runtimeOnMessage,
-            onConnect: makeEvent([]),
-            onInstalled: makeEvent([]),
             connect: function (info) { return makePort((info && info.name) || 'rltk-web'); },
             getURL: function (path) {
                 var p = String(path || '');
                 if (p.indexOf('rltk/') === 0) p = p.slice('rltk/'.length);
                 if (p.charAt(0) === '/') p = p.slice(1);
                 try { return new URL(p, rltkBase).href; } catch (e) { return rltkBase + p; }
-            },
-            getContexts: function () { return Promise.resolve([]); },
-            getManifest: function () { return { version: '0.0.0-web', manifest_version: 3 }; }
+            }
         },
 
         tabs: {
-            query: function (queryInfo, cb) {
-                var res = [SYNTHETIC_TAB];
-                if (typeof cb === 'function') { cb(res); return; }
-                return Promise.resolve(res);
-            },
-            get: function (tabId, cb) {
-                var res = SYNTHETIC_TAB;
-                if (typeof cb === 'function') { cb(res); return; }
-                return Promise.resolve(res);
-            },
+            query: function (queryInfo, cb) { return cbOrPromise([SYNTHETIC_TAB], cb); },
+            get: function (tabId, cb) { return cbOrPromise(SYNTHETIC_TAB, cb); },
             sendMessage: function (tabId, message, opts, cb) {
                 var callback = (typeof opts === 'function') ? opts : cb;
                 var p = tabsSendMessage(tabId, message);
@@ -349,8 +322,7 @@
                 return p;
             },
             onActivated: makeEvent([]),
-            onUpdated: makeEvent([]),
-            onRemoved: makeEvent([])
+            onUpdated: makeEvent([])
         },
 
         storage: {
@@ -360,32 +332,7 @@
         },
 
         permissions: {
-            request: function (perms, cb) {
-                if (typeof cb === 'function') { cb(true); return; }
-                return Promise.resolve(true);
-            },
-            contains: function (perms, cb) {
-                if (typeof cb === 'function') { cb(true); return; }
-                return Promise.resolve(true);
-            }
-        },
-
-        // The shim manages the offscreen iframe itself (see bootstrap.js), so these
-        // are inert; offscreen.js never calls them.
-        offscreen: {
-            createDocument: function () { return Promise.resolve(); },
-            closeDocument: function () { return Promise.resolve(); },
-            hasDocument: function () { return Promise.resolve(true); }
-        },
-
-        action: { onClicked: makeEvent([]) },
-        sidePanel: {
-            setPanelBehavior: function () { return Promise.resolve(); },
-            open: function () { return Promise.resolve(); }
-        },
-        scripting: {
-            executeScript: function () { return Promise.resolve([]); },
-            insertCSS: function () { return Promise.resolve(); }
+            request: function (perms, cb) { return cbOrPromise(true, cb); }
         }
     };
 

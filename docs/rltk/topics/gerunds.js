@@ -4,7 +4,7 @@
  * This file defines the filtering and enhancement logic for Gerund (Verbal Adverb) activities.
  * It includes:
  * 1. Filter functions to identify gerunds (Adv + PrsAct/PstAct).
- * 2. Sub-filter functions for Present and Past Active gerunds.
+ * 2. Sub-filters (PrsAct, PstAct) are the shared tag filters in utils/misc.js.
  * 3. Enhancement functions for activities like highlighting and identification.
  */
 
@@ -31,15 +31,6 @@
         const hasExcludedReading = cohort.rs.some(r => r.ts && r.ts.some(tag => excludedTags.includes(tag)));
 
         return hasGerundReading && !hasExcludedReading;
-    };
-
-    // Sub-filters
-    window.SubFilterFuncs["PrsAct"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PrsAct'));
-    };
-
-    window.SubFilterFuncs["PstAct"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PstAct'));
     };
 
     // Enhancement functions
@@ -69,17 +60,6 @@
     function getGerundReading(cohort) {
         return cohort.rs.find(r => r.ts && r.ts.includes('Adv') && (r.ts.includes('PrsAct') || r.ts.includes('PstAct')));
     }
-
-    window.EnhanceFuncs["gerunds-mc"] = function(originalText, cohort, cohortIndex) {
-        const reading = getGerundReading(cohort);
-        if (!reading || !reading.l) return document.createTextNode(originalText);
-        // Distractors: the gerund of the other tense, keeping the aspect.
-        const aspect = ['Impf', 'Perf'].find(t => reading.ts.join('+').includes(t));
-        const baseTags = aspect ? `V+Adv+${aspect}` : 'V+Adv';
-        const options = window.RLTKUtils.collectDistractors(originalText,
-            ['PrsAct', 'PstAct'].map(t => `${reading.l}+${baseTags}+${t}`));
-        return window.RLTKUtils.mcItem('ʁ-gerund-mc', originalText, cohortIndex, options);
-    };
 
     window.EnhanceFuncs["gerunds-cloze"] = function(originalText, cohort, cohortIndex) {
         const reading = getGerundReading(cohort);

@@ -5,7 +5,7 @@
  * It includes:
  * 1. Loading a list of adjectives to exclude from participle identification.
  * 2. Filter functions to identify participles (V + PrsAct/PrsPss/PstAct/PstPss).
- * 3. Sub-filter functions for different participle types.
+ * 3. Sub-filters (PrsAct, PrsPss, PstAct, PstPss) are the shared tag filters in utils/misc.js.
  * 4. Enhancement functions for activities like highlighting and identification.
  */
 
@@ -94,20 +94,6 @@
             return true;
         }
     }
-
-    // Sub-filters
-    window.SubFilterFuncs["PrsAct"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PrsAct'));
-    };
-    window.SubFilterFuncs["PrsPss"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PrsPss'));
-    };
-    window.SubFilterFuncs["PstAct"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PstAct'));
-    };
-    window.SubFilterFuncs["PstPss"] = function(cohort) {
-        return cohort.rs.some(r => r.ts && r.ts.includes('PstPss'));
-    };
 
     // Enhancement functions
     window.EnhanceFuncs["participles-color"] = function(originalText, cohort, cohortIndex) {

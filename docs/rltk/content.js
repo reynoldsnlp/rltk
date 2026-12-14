@@ -10,8 +10,6 @@
  */
 
 (function () {
-    // Reading Tutor State
-    let isReadingTutorActive = false;
     let selectionDebounceTimer = null;
     let enhanceAbortToken = 0;
     // Incremented per batched run; published as data-rltk-batch-run so tests can
@@ -37,36 +35,11 @@
         return token !== enhanceAbortToken;
     }
 
+    // offscreen.js normalizes readings to `rs` and always sets disambigArray
+    // (the ambiguous analysis when CG3 fails).
     function getCohortArray(cohortArrays) {
-        if (!cohortArrays) return [];
-        const normalizeArray = (arr) => arr.map((cohort) => {
-            if (cohort && cohort.rs === undefined) {
-                if (Array.isArray(cohort.r)) {
-                    cohort.rs = cohort.r;
-                } else if (Array.isArray(cohort.readings)) {
-                    cohort.rs = cohort.readings;
-                }
-            }
-            if (cohort && cohort.w === undefined) {
-                if (typeof cohort.t === 'string') {
-                    cohort.w = cohort.t;
-                } else if (typeof cohort.word === 'string') {
-                    cohort.w = cohort.word;
-                }
-            }
-            return cohort;
-        });
-
-        if (Array.isArray(cohortArrays.disambigArray) && cohortArrays.disambigArray.length > 0) {
-            return normalizeArray(cohortArrays.disambigArray);
-        }
-        if (Array.isArray(cohortArrays.ambigArray) && cohortArrays.ambigArray.length > 0) {
-            return normalizeArray(cohortArrays.ambigArray);
-        }
-        if (Array.isArray(cohortArrays)) {
-            return normalizeArray(cohortArrays);
-        }
-        return [];
+        const { disambigArray, ambigArray } = cohortArrays || {};
+        return (disambigArray?.length ? disambigArray : ambigArray) || [];
     }
 
     function resetAnalysisIssueState() {
@@ -269,7 +242,6 @@
      * text between two adjacent tokens.
      */
     const INVISIBLE_CHARS_REGEX = /[\u00AD\u200B\u200C\u200D\u2060\uFEFF]/;
-    const INVISIBLE_CHARS_REGEX_G = /[\u00AD\u200B\u200C\u200D\u2060\uFEFF]/g;
 
     /**
      * Append a text node's (clipped) text to the extracted plain text, dropping
@@ -339,6 +311,38 @@
         'BLOCKQUOTE', 'PRE', 'LI', 'TR',
         'FIGURE', 'FIGCAPTION', 'DETAILS'
     ]);
+
+    /**
+     * TreeWalker filter shared by the text extractors: accepts text nodes and the
+     * block elements that add newlines, limited to selectionRange when given.
+     */
+    function makeExtractionFilter(selectionRange) {
+        return {
+            acceptNode(node) {
+                if (shouldSkipNode(node)) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+
+                if (selectionRange) {
+                    try {
+                        if (!selectionRange.intersectsNode(node)) {
+                            return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+                        }
+                    } catch (e) {
+                        // If intersectsNode fails, fall back to including the node.
+                    }
+                }
+
+                if (node.nodeType === Node.TEXT_NODE) {
+                    return NodeFilter.FILTER_ACCEPT;
+                } else if (node.nodeType === Node.ELEMENT_NODE && shouldAddNewline(node)) {
+                    return NodeFilter.FILTER_ACCEPT;
+                }
+
+                return NodeFilter.FILTER_SKIP;
+            }
+        };
+    }
 
     /**
      * Find the lowest common ancestor (LCA) of all text nodes containing Cyrillic characters.
@@ -414,15 +418,13 @@
      *
      * @param {Element} root - The root element to extract from
      * @param {Range|null} selectionRange - Optional selection range to limit extraction
-     * @returns {Array<{elements: Element[], text: string, positionMap: Array, textNodes: Array}>}
+     * @returns {Array<{text: string, positionMap: Array}>}
      */
     function extractTextInBatches(root, selectionRange) {
         const batches = [];
         let currentBatch = {
-            elements: [],
             text: '',
             positionMap: [],
-            textNodes: [],
             plainTextOffset: 0
         };
 
@@ -432,31 +434,7 @@
         const walker = document.createTreeWalker(
             root,
             NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-            {
-                acceptNode(node) {
-                    if (shouldSkipNode(node)) {
-                        return NodeFilter.FILTER_REJECT;
-                    }
-
-                    if (selectionRange) {
-                        try {
-                            if (!selectionRange.intersectsNode(node)) {
-                                return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-                            }
-                        } catch (e) {
-                            // If intersectsNode fails, fall back to including the node.
-                        }
-                    }
-
-                    if (node.nodeType === Node.TEXT_NODE) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    } else if (node.nodeType === Node.ELEMENT_NODE && shouldAddNewline(node)) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    }
-
-                    return NodeFilter.FILTER_SKIP;
-                }
-            }
+            makeExtractionFilter(selectionRange)
         );
 
         let lastBoundaryElement = null;
@@ -497,26 +475,19 @@
                     // Finalize current batch if it has Cyrillic content
                     if (CYRILLIC_REGEX.test(currentBatch.text)) {
                         batches.push({
-                            elements: currentBatch.elements,
                             text: currentBatch.text,
-                            positionMap: currentBatch.positionMap,
-                            textNodes: currentBatch.textNodes
+                            positionMap: currentBatch.positionMap
                         });
                     }
 
                     // Start new batch
                     currentBatch = {
-                        elements: [],
                         text: '',
                         positionMap: [],
-                        textNodes: [],
                         plainTextOffset: 0
                     };
                 }
 
-                if (boundaryElement && !currentBatch.elements.includes(boundaryElement)) {
-                    currentBatch.elements.push(boundaryElement);
-                }
                 lastBoundaryElement = boundaryElement;
 
                 // Separate text nodes that sit in different block-level boxes when nothing
@@ -535,7 +506,6 @@
                 // the analyzer sees clean words (segments stay node-aligned).
                 const { cleanText, segments } = cleanedTextSegments(clippedText, sliceStart, currentBatch.plainTextOffset);
                 if (cleanText.length === 0) continue;
-                currentBatch.textNodes.push(currentNode);
                 for (const seg of segments) {
                     seg.node = currentNode;
                     currentBatch.positionMap.push(seg);
@@ -556,10 +526,8 @@
         // Add final batch if it has content
         if (currentBatch.text.length > 0 && CYRILLIC_REGEX.test(currentBatch.text)) {
             batches.push({
-                elements: currentBatch.elements,
                 text: currentBatch.text,
-                positionMap: currentBatch.positionMap,
-                textNodes: currentBatch.textNodes
+                positionMap: currentBatch.positionMap
             });
         }
 
@@ -570,7 +538,7 @@
      * Highlight a single batch with pre-extracted position mapping.
      * Used by batch processing to apply highlights incrementally.
      *
-     * @param {Object} batch - Batch object with text, positionMap, textNodes
+     * @param {Object} batch - Batch object with text and positionMap
      * @param {Object} cohortArrays - Analysis results from WASM
      * @param {Object} activity - Activity instance for highlighting logic
      * @param {Function|null} nodeFilter - From makeActivityNodeFilter
@@ -578,13 +546,13 @@
      * @returns {{cohortsProcessed: number, tokensHighlighted: number}} - Counts for indexing and metadata
      */
     function highlightBatch(batch, cohortArrays, activity, nodeFilter, cohortIndexOffset = 0) {
-        const { text: plainText, positionMap, textNodes } = batch;
+        const { text: plainText, positionMap } = batch;
 
         const cohortArray = getCohortArray(cohortArrays);
 
         // Build token positions using the batch's position map
         const tokenPositions = buildTokenPositions(
-            cohortArrays,
+            cohortArray,
             plainText,
             positionMap,
             activity,
@@ -593,7 +561,7 @@
         );
 
         // Apply highlighting
-        applyHighlightingWithPositions(tokenPositions, positionMap, textNodes, activity);
+        applyHighlightingWithPositions(tokenPositions, positionMap, activity);
 
         // Return counts for index tracking and metadata
         return {
@@ -660,12 +628,9 @@
      * Build token positions from cohorts and plain text, skipping tokens whose
      * text node is rejected by nodeFilter (see makeActivityNodeFilter).
      */
-    function buildTokenPositions(cohortArrays, plainText, positionMap, activity, nodeFilter, cohortIndexOffset = 0) {
+    function buildTokenPositions(cohortArray, plainText, positionMap, activity, nodeFilter, cohortIndexOffset = 0) {
         const tokenPositions = [];
         let currentOffset = 0;
-
-        const cohortArray = getCohortArray(cohortArrays);
-        if (!cohortArray.length) return tokenPositions;
 
         for (let i = 0; i < cohortArray.length; i++) {
             const cohort = cohortArray[i];
@@ -715,59 +680,31 @@
      */
     function highlightTextNodesWithActivity(root, cohortArrays, activity, selectionRange) {
         // Phase 1: Extract plain text and build position mappings
-        const analysisResult = extractTextWithPositionMapping(root, selectionRange);
-        const { plainText, positionMap, textNodes } = analysisResult;
+        const { plainText, positionMap } = extractTextWithPositionMapping(root, selectionRange);
 
         // Phase 2: Build token position mappings using activity logic
         window.RLTKUtils.TokenSelector.reset();
         const nodeFilter = makeActivityNodeFilter(positionMap, activity, selectionRange);
-        const tokenPositions = buildTokenPositions(cohortArrays, plainText, positionMap, activity, nodeFilter);
+        const tokenPositions = buildTokenPositions(getCohortArray(cohortArrays), plainText, positionMap, activity, nodeFilter);
 
         // Phase 3: Apply highlighting using position mappings
-        applyHighlightingWithPositions(tokenPositions, positionMap, textNodes, activity);
+        applyHighlightingWithPositions(tokenPositions, positionMap, activity);
         return tokenPositions.length;
     }
 
     /**
      * Phase 1: Extract plain text while building position mappings
-     * Returns: {plainText, positionMap, textNodes}
+     * Returns: {plainText, positionMap}
      */
     function extractTextWithPositionMapping(root, selectionRange) {
         const walker = document.createTreeWalker(
             root,
             NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-            {
-                acceptNode(node) {
-                    if (shouldSkipNode(node)) {
-                        return NodeFilter.FILTER_REJECT;
-                    }
-
-                    if (selectionRange) {
-                        try {
-                            if (!selectionRange.intersectsNode(node)) {
-                                return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-                            }
-                        } catch (e) {
-                            // If intersectsNode fails for some reason, fall back to including the node.
-                        }
-                    }
-
-                    // Accept text nodes and block elements that should add newlines
-                    if (node.nodeType === Node.TEXT_NODE) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    } else if (node.nodeType === Node.ELEMENT_NODE && shouldAddNewline(node)) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    }
-
-                    return NodeFilter.FILTER_SKIP;
-                }
-            },
-            false
+            makeExtractionFilter(selectionRange)
         );
 
         let plainText = '';
         const positionMap = []; // Array of {plainTextStart, plainTextEnd, node, nodeStart, nodeEnd}
-        const textNodes = [];
 
         let plainTextOffset = 0;
         const getNearestBlockContainer = makeBlockContainerFinder();
@@ -811,7 +748,6 @@
                 const { cleanText, segments } = cleanedTextSegments(clippedText, sliceStart, plainTextOffset);
                 if (cleanText.length === 0) continue;
 
-                textNodes.push(currentNode);
                 for (const seg of segments) {
                     seg.node = currentNode;
                     positionMap.push(seg);
@@ -829,89 +765,7 @@
             }
         }
 
-        return { plainText, positionMap, textNodes };
-    }
-
-    /**
-     * Extract text using the same method as position mapping for consistency
-     */
-    function extractPlainText(root, selectionRange) {
-        const walker = document.createTreeWalker(
-            root,
-            NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-            {
-                acceptNode(node) {
-                    if (shouldSkipNode(node)) {
-                        return NodeFilter.FILTER_REJECT;
-                    }
-
-                    if (selectionRange) {
-                        try {
-                            if (!selectionRange.intersectsNode(node)) {
-                                return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-                            }
-                        } catch (e) {}
-                    }
-
-                    // Accept text nodes and block elements that should add newlines
-                    if (node.nodeType === Node.TEXT_NODE) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    } else if (node.nodeType === Node.ELEMENT_NODE && shouldAddNewline(node)) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    }
-
-                    return NodeFilter.FILTER_SKIP;
-                }
-            },
-            false
-        );
-
-        let plainText = '';
-        // Must stay byte-for-byte identical to extractTextWithPositionMapping's plainText:
-        // the analyzed text and the indexOf mapping text have to agree, including the
-        // block-container separators below.
-        const getNearestBlockContainer = makeBlockContainerFinder();
-        let lastBlockContainer = null;
-
-        while (walker.nextNode()) {
-            const currentNode = walker.currentNode;
-
-            if (currentNode.nodeType === Node.TEXT_NODE) {
-                const nodeText = currentNode.nodeValue;
-                let sliceStart = 0;
-                let sliceEnd = nodeText.length;
-
-                if (selectionRange) {
-                    if (currentNode === selectionRange.startContainer) {
-                        sliceStart = selectionRange.startOffset;
-                    }
-                    if (currentNode === selectionRange.endContainer) {
-                        sliceEnd = Math.min(sliceEnd, selectionRange.endOffset);
-                    }
-                }
-
-                if (sliceEnd <= sliceStart) continue;
-
-                // Separate text nodes in different block-level boxes (see the matching
-                // logic and rationale in extractTextWithPositionMapping).
-                const blockContainer = getNearestBlockContainer(currentNode);
-                if (blockContainer !== lastBlockContainer &&
-                    plainText.length > 0 && !/\s$/.test(plainText)) {
-                    plainText += '\n';
-                }
-                lastBlockContainer = blockContainer;
-
-                // Drop invisible in-word characters to match the position-mapping
-                // extractors, so the analyzed text and the indexOf text agree.
-                plainText += nodeText.substring(sliceStart, sliceEnd).replace(INVISIBLE_CHARS_REGEX_G, '');
-            } else if (currentNode.nodeType === Node.ELEMENT_NODE) {
-                // Add newline for block elements based on context
-                if (shouldAddNewlineBefore(currentNode, plainText)) {
-                    plainText += '\n';
-                }
-            }
-        }
-        return plainText;
+        return { plainText, positionMap };
     }
 
     function computeTextHash(text) {
@@ -926,7 +780,7 @@
     /**
      * Phase 3: Apply highlighting using position mappings
      */
-    function applyHighlightingWithPositions(tokenPositions, positionMap, textNodes, activity) {
+    function applyHighlightingWithPositions(tokenPositions, positionMap, activity) {
         // Group tokens by the text nodes they span
         const nodeModifications = new Map(); // node -> array of modifications
 
@@ -1215,7 +1069,7 @@
                         sendResponse({ success: true, hash: lastEnhancementTextHash });
                         break;
                     }
-                    const text = extractPlainText(document.body, null);
+                    const text = extractTextWithPositionMapping(document.body, null).plainText;
                     const hash = computeTextHash(text || '');
                     sendResponse({ success: true, hash: hash });
                 } catch (e) {
@@ -1264,7 +1118,7 @@
                     const cyrillicRoot = rangeForUse ? document.body : findCyrillicLCA(document.body);
 
                     // Extract plain text first to determine if we need batching
-                    const bodyText = extractPlainText(cyrillicRoot, rangeForUse);
+                    const bodyText = extractTextWithPositionMapping(cyrillicRoot, rangeForUse).plainText;
                     const isReadingTutor = selections && selections.topic === 'reading-tutor';
                     if (!selectionOnly) {
                         lastEnhancementTextHash = computeTextHash(bodyText || '');
@@ -1724,11 +1578,6 @@
                 }
                 sendResponse({ success: true });
                 break;
-
-            // case 'set_grammar_explorer_active':
-            //     isGrammarExplorerActive = request.active;
-            //     sendResponse({ success: true });
-            //     break;
 
             default:
                 // Handle unknown actions
