@@ -56,15 +56,19 @@ class BaseActivity {
 
     /**
      * Whether a token passes both the topic filter and the sub-filter.
+     * A sub-filter without a registered function (the side panel's filter menu
+     * values: gender, number, aspect, tense, participle type) is a tag name:
+     * some reading must have that tag.
      * @param {Object} cohort - The morphological analysis cohort for the token.
      */
     matchesFilters(cohort) {
         const topicFilterFunc = window.FilterFuncs[this.topic];
-        const subfilterFunc = window.SubFilterFuncs[this.filter];
+        const subfilterFunc = window.SubFilterFuncs[this.filter] ||
+            (c => c.rs.some(r => r.ts && r.ts.includes(this.filter)));
 
         return cohort.rs &&
                topicFilterFunc && topicFilterFunc(cohort) &&
-               subfilterFunc && subfilterFunc(cohort);
+               subfilterFunc(cohort);
     }
 
     /**

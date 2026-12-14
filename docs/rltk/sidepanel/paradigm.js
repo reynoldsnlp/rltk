@@ -1,3 +1,4 @@
+'use strict';
 // Paradigm tables (generateParadigm). Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     async generateParadigm(lemma, pos, tags, currentReadings = [], surfaceForm = null) {

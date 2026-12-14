@@ -1,3 +1,4 @@
+'use strict';
 // Reading tutor word analysis: selection rendering, case tooltips, and match hints. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     clearReadingTutorSelectionState({ tabId, showInstructions = true } = {}) {
@@ -214,6 +215,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 } else {
                     this.clearAnalysisWarning();
                 }
+                // Same fallback as getCohortArray() in content.js (a different context).
                 const { disambigArray, ambigArray } = analysisResponse.data || {};
                 cohorts = (disambigArray?.length ? disambigArray : ambigArray) || [];
             }

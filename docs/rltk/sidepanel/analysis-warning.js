@@ -1,3 +1,4 @@
+'use strict';
 // Analysis warning banner and its details modal. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     inferAnalysisWarningType(message, explicitType) {

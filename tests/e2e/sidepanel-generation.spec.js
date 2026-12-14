@@ -95,14 +95,22 @@ test.describe('Side panel generation', () => {
     await waitForReadingTutorSettled(page, sidePanelPage);
     await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
 
-    // A single lemma group auto-expands its paradigm.
+    // A single lemma group auto-expands its paradigm. Read this lemma's table
+    // atomically, inside the poll (a noun table has the same row labels).
     await selectCohort(serviceWorker, { w: 'я', rs: [{ l: 'я', ts: ['Pron', 'Pers', 'Sg1', 'Nom'] }] });
-    let rows = null;
+    let snapshot = null;
     await expect.poll(() => sidePanelPage.evaluate(() => {
-      const table = document.querySelector('.lemma-group .paradigm-table');
-      return table && Array.from(table.querySelectorAll('tbody tr td:first-child'), td => td.textContent.trim());
-    }).then(r => (rows = r)), { timeout: 60000 }).toBeTruthy();
-    expect(rows).toEqual(['Nom', 'Acc', 'Gen', 'Prep', 'Dat', 'Inst']);
-    await expect(sidePanelPage.locator('.paradigm-table .case-tooltip', { hasText: 'Prep' })).toHaveCount(1);
+      const groups = document.querySelectorAll('.lemma-group');
+      const table = groups[0] && groups[0].querySelector('.paradigm-table');
+      if (groups.length !== 1 || !table) return false;
+      const lemma = groups[0].querySelector('h4 span');
+      if (!lemma || lemma.textContent.replace(/\u0301/g, '').trim() !== 'я') return false;
+      return {
+        rows: Array.from(table.querySelectorAll('tbody tr td:first-child'), td => td.textContent.trim()),
+        prepTooltips: Array.from(groups[0].querySelectorAll('.case-tooltip')).filter(el => el.textContent.includes('Prep')).length
+      };
+    }).then(r => (snapshot = r)), { timeout: 60000 }).toBeTruthy();
+    expect(snapshot.rows).toEqual(['Nom', 'Acc', 'Gen', 'Prep', 'Dat', 'Inst']);
+    expect(snapshot.prepTooltips).toBe(1);
   });
 });

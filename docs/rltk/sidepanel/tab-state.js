@@ -1,3 +1,4 @@
+'use strict';
 // Per-tab state: the handler registry and capture/apply/save/load. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     registerTabState(key, { capture, apply, defaultValue, order = 100 }) {
@@ -267,7 +268,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             if (!targetTabId) return;
             const state = await this.captureTabState();
 
-                        await chrome.storage.session.set({ [`tabState_${targetTabId}`]: state });
+            await chrome.storage.session.set({ [`tabState_${targetTabId}`]: state });
 
             if (state.selections) {
                 await chrome.storage.local.set(state.selections);
@@ -279,7 +280,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
     async loadTabState(tabId) {
         try {
-                        const key = `tabState_${tabId}`;
+            const key = `tabState_${tabId}`;
             const result = await chrome.storage.session.get(key);
 
             if (result[key]) {

@@ -1,3 +1,4 @@
+'use strict';
 // Grammar highlighter sub-tab. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     syncGrammarHighlighterStateFromUI() {
@@ -289,10 +290,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
         const targetTabId = await this.getTargetTabId();
         if (targetTabId) {
-            chrome.tabs.sendMessage(targetTabId, {
-                action: 'update_grammar_highlighter_styles',
-                css: css
-            });
+            this.quietSend(targetTabId, { action: 'update_grammar_highlighter_styles', css });
         }
     },
 });

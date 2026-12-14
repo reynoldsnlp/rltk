@@ -1,3 +1,4 @@
+'use strict';
 // Writing tutor. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     applyWritingState(value) {

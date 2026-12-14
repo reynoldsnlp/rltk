@@ -164,6 +164,15 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ *"pronoun paradigms label the prepositional case "Prep""*: read only this lemma's group, atomically
+Failed ~1 in 4 combined runs with 2 `Prep` tooltips instead of 1. It read the
+*first* `.lemma-group .paradigm-table` in the panel and counted tooltips panel-wide,
+so a second table (likely a stale reading-tutor selection render; that product race
+is not fixed here) broke the count, and a noun table (same row labels) could pass in
+place of the pronoun's. Now, like the adjective test above it, one poll requires
+exactly one `.lemma-group` whose `h4` lemma is `я`, and reads its rows and `Prep`
+count from that group only. 40/40 with `--repeat-each=10` on the whole spec file.
+
 ### ✅ Offscreen WASM leak: CG3 grammar compiled per analysis (product bug)
 `vislcg3()` compiled the grammar and created an applicator on every call and never
 freed them: ~1 MB of renderer memory per analysis, for the life of the offscreen

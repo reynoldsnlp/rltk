@@ -36,7 +36,8 @@
     }
 
     // offscreen.js normalizes readings to `rs` and always sets disambigArray
-    // (the ambiguous analysis when CG3 fails).
+    // (the ambiguous analysis when CG3 fails). The side panel repeats this
+    // fallback in sidepanel/word-analysis.js (a different context).
     function getCohortArray(cohortArrays) {
         const { disambigArray, ambigArray } = cohortArrays || {};
         return (disambigArray?.length ? disambigArray : ambigArray) || [];
@@ -679,7 +680,9 @@
      * Phase 2: Use morph analysis results with position maps to place spans
      */
     function highlightTextNodesWithActivity(root, cohortArrays, activity, selectionRange) {
-        // Phase 1: Extract plain text and build position mappings
+        // Phase 1: Extract plain text and build position mappings. Re-extracted
+        // (not reused from before analysis) because the page can change while
+        // the analysis request is awaited, and the map holds live text nodes.
         const { plainText, positionMap } = extractTextWithPositionMapping(root, selectionRange);
 
         // Phase 2: Build token position mappings using activity logic
@@ -1102,15 +1105,10 @@
                     const selectionRange = selectionOnly ? getSelectionRangeIfAny() : null;
                     const rangeForUse = selectionOnly ? selectionRange : null;
 
-                    // Validate topic and filter before any processing
+                    // Validate the topic before any processing (any filter is valid: see matchesFilters)
                     if (!window.FilterFuncs || !window.FilterFuncs[selections.topic]) {
                         alert(`Topic "${selections.topic}" is not implemented yet.`);
                         sendResponse({ success: false, error: `Topic "${selections.topic}" not implemented` });
-                        return false;
-                    }
-                    if (!window.SubFilterFuncs || !window.SubFilterFuncs[selections.filter]) {
-                        alert(`Filter "${selections.filter}" is not implemented yet.`);
-                        sendResponse({ success: false, error: `Filter "${selections.filter}" not implemented` });
                         return false;
                     }
 

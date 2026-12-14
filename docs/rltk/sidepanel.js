@@ -244,14 +244,10 @@ class RussianToolsSidePanel {
     }
 
     async syncSelectionStateFromTab(tabId = null) {
-        try {
-            const targetTabId = tabId || await this.getTargetTabId();
-            if (!targetTabId) return;
-            const response = await chrome.tabs.sendMessage(targetTabId, { action: 'get_selection_state' });
-            this.applySelectionState(response && response.hasSelection);
-        } catch (e) {
-            // Ignore if the content script is not available for this tab
-        }
+        const targetTabId = tabId || await this.getTargetTabId();
+        if (!targetTabId) return;
+        const response = await this.quietSend(targetTabId, { action: 'get_selection_state' });
+        if (response) this.applySelectionState(response.hasSelection);
     }
 
     /**
@@ -670,7 +666,7 @@ class RussianToolsSidePanel {
         else this.showAccessModal();
         if (this.currentTab === 'reading-tutor') {
             this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-            this.stopReadingTutorPolling();
+            this.sendReadingTutorWatch(false);
         }
     }
 
@@ -1359,7 +1355,7 @@ ${errorMessage}`);
                 this.processingContext = null;
                 document.getElementById('loading').style.display = 'none';
             }
-            this.stopReadingTutorPolling();
+            this.sendReadingTutorWatch(false);
             this.setReadingTutorDirty(false);
             this.setReadingTutorPaused(false);
             this.setReadingTutorProcessing(false);
@@ -1657,10 +1653,6 @@ ${errorMessage}`);
         if (!this.isApplyingTabState) {
             this.saveTabState();
         }
-    }
-
-    stopReadingTutorPolling() {
-        this.sendReadingTutorWatch(false);
     }
 }
 

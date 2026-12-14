@@ -62,15 +62,17 @@ test.describe('Nouns Click Activity', () => {
     expect(page.url()).toContain('nouns-click.html');
   });
 
-  // The fixture's nouns are all singular, so the Sg sub-filter marks them correct
-  // and the Pl sub-filter marks none of them.
-  for (const [filter, expectedClass] of [['Sg', /ʁ-click-green/], ['Pl', /ʁ-click-red/]]) {
+  // книга is singular and столы plural, so each number sub-filter marks exactly
+  // one of them correct. Sg/Pl have no registered SubFilterFuncs, so this also
+  // covers the generic tag fallback in BaseActivity.matchesFilters.
+  for (const [filter, singular, plural] of [['Sg', 'green', 'red'], ['Pl', 'red', 'green']]) {
     test(`number sub-filter ${filter} decides which nouns are correct`, async ({ page, browserContext, extensionId }, testInfo) => {
       const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns-click.html');
       const sidePanelPage = await openSidePanelForActivity(browserContext, extensionId, tabId, 'nouns', 'click', filter);
 
       await waitForActivitySettled(page, sidePanelPage, { spanSelector: 'span.ʁ-click-red' });
-      await expect(page.locator('strong', { hasText: 'книга' }).locator('span.ʁ')).toHaveClass(expectedClass);
+      await expect(page.locator('strong', { hasText: 'книга' }).locator('span.ʁ')).toHaveClass(new RegExp(`ʁ-click-${singular}`));
+      await expect(page.locator('strong', { hasText: 'столы' }).locator('span.ʁ')).toHaveClass(new RegExp(`ʁ-click-${plural}`));
     });
   }
 });

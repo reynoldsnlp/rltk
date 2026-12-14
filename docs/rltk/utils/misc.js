@@ -333,12 +333,4 @@
     window.SubFilterFuncs.all = function(cohort) {
         return true;
     };
-
-    // Sub-filters "some reading has tag X", looked up by tag name from the
-    // side panel's filter menu (gender, number, aspect, tense, participle type).
-    const hasTag = tag => cohort => cohort.rs.some(r => r.ts && r.ts.includes(tag));
-    ['Fem', 'Msc', 'Neu', 'MFN', 'Sg', 'Pl', 'Impf', 'Perf', 'Pst', 'Prs', 'Fut',
-        'PrsAct', 'PrsPss', 'PstAct', 'PstPss'].forEach(tag => {
-        window.SubFilterFuncs[tag] = hasTag(tag);
-    });
 })();

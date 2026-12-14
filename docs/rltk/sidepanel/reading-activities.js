@@ -1,3 +1,4 @@
+'use strict';
 // Reading activities: topic/filter/activity menus, density, and the roots summary. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     async applyDensityValue(value) {

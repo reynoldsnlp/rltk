@@ -1,3 +1,4 @@
+'use strict';
 // Vocabulary sub-tab: frequency data, G² keyness, stars, the table, quiz, and export. Extends RussianToolsSidePanel (sidepanel.js).
 Object.assign(RussianToolsSidePanel.prototype, {
     async loadFreqDict() {
@@ -302,6 +303,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
      * Finds the OpenRussian translation HTML for a lemma, trying the POS keys in
      * `firstKeys`, then a fixed preference order, then any entry.
      * Returns { html, pos }, or null when nothing is available.
+     * Also used by word-analysis.js.
      */
     lookupTranslation(lemma, firstKeys = []) {
         if (!this.translations || !lemma) return null;
@@ -528,15 +530,18 @@ Object.assign(RussianToolsSidePanel.prototype, {
         return ['noun', 'verb', 'adjective', 'adverb'].includes(String(row.pos || '').toLowerCase());
     },
 
-    formatVocabularyLogLikelihood(value) {
+    vocabularyLogLikelihood(value) {
         const ll = Number(value);
-        return Number.isFinite(ll) ? String(ll) : '0';
+        return Number.isFinite(ll) ? ll : 0;
+    },
+
+    formatVocabularyLogLikelihood(value) {
+        return String(this.vocabularyLogLikelihood(value));
     },
 
     sortVocabularyRows(rows) {
         const { sortKey, sortDir } = this.vocabularyState;
         const direction = sortDir === 'asc' ? 1 : -1;
-        const ll = (row) => (Number.isFinite(Number(row.ll)) ? Number(row.ll) : 0);
         return rows.sort((a, b) => {
             let comparison = 0;
             if (sortKey === 'lemma') {
@@ -544,7 +549,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             } else if (sortKey === 'pos') {
                 comparison = (a.pos || '').localeCompare(b.pos || '');
             } else if (sortKey === 'll') {
-                comparison = ll(a) - ll(b);
+                comparison = this.vocabularyLogLikelihood(a.ll) - this.vocabularyLogLikelihood(b.ll);
             } else {
                 comparison = (a[sortKey] || 0) - (b[sortKey] || 0);
             }
