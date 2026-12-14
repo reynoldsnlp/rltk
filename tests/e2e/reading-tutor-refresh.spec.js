@@ -67,43 +67,44 @@ test.describe('Reading Tutor refresh observer', () => {
   });
 
   test('pause shows resume during analysis', async ({ page, browserContext, extensionId }, testInfo) => {
-    const baseURL = testInfo.project.use.baseURL;
-    const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;
-
-    await page.goto(fixtureUrl);
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
     await page.bringToFront();
 
-    await page.evaluate(() => {
-      document.documentElement.dataset.rltkTestSlowEnhance = '2000';
-      const target = document.getElementById('target');
-      if (!target) return;
-      target.textContent = 'Это тестовый текст. '.repeat(800);
+    // Pause the *initial* auto-enhancement: one analysis, no refresh round-trip
+    // (see README attempt log). Several slowed batches hold the pause window open.
+    await injectSlowEnhance(page, {
+      delayMs: 1500,
+      paragraphs: 12,
+      paragraphText: 'Это тестовый текст. '.repeat(100),
     });
-
-    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
-
-    const sidePanelPage = await browserContext.newPage();
-    await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}`);
-    await waitForSidePanelReady(sidePanelPage);
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
 
     const pauseButton = sidePanelPage.locator('#reading-tutor-pause');
     const resumeButton = sidePanelPage.locator('#reading-tutor-resume');
     const spinner = sidePanelPage.locator('#reading-tutor-spinner');
     const refreshButton = sidePanelPage.locator('#reading-tutor-refresh');
 
-    await refreshButton.click();
-    await expect(pauseButton).toBeVisible({ timeout: 30000 });
-    await expect(refreshButton).toBeHidden();
+    // The progress label appears once batching has started, so the run exists
+    // and has batches left when the pause lands.
+    await expect(sidePanelPage.locator('#reading-tutor-batch-progress')).toBeVisible({ timeout: 20000 });
     await pauseButton.click();
 
     await expect(resumeButton).toBeVisible();
     await expect(spinner).toBeHidden();
     await expect(refreshButton).toBeHidden();
 
+    // Once the aborted run winds down it must report aborted, not completed
+    // (read atomically), and the side panel must keep offering Resume.
+    await expect.poll(() => page.evaluate(() => {
+      const d = document.documentElement.dataset;
+      return `aborted=${d.rltkBatchAborted} completed=${d.rltkBatchCompleted}`;
+    }), { timeout: 30000 }).toBe('aborted=true completed=false');
+    await expect(resumeButton).toBeVisible();
+    await expect(spinner).toBeHidden();
+
     await resumeButton.click();
     await expect(spinner).toBeVisible({ timeout: 30000 });
-
-    await page.waitForFunction(() => document.querySelectorAll('.ʁ-reading-tutor').length > 0, { timeout: 60000 });
+    await waitForReadingTutorSettled(page, sidePanelPage);
   });
 
   test('spinner reserves space when hidden', async ({ page, browserContext, extensionId }, testInfo) => {

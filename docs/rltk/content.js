@@ -14,6 +14,9 @@
     let isReadingTutorActive = false;
     let selectionDebounceTimer = null;
     let enhanceAbortToken = 0;
+    // Incremented per batched run; published as data-rltk-batch-run so tests can
+    // tell runs apart, and so a superseded run never overwrites a newer run's progress.
+    let batchRunId = 0;
     let readingTutorBatchState = {
         cohortCounts: [],
         tokenCounts: [],
@@ -570,20 +573,22 @@
      * @param {Object} batch - Batch object with text, positionMap, textNodes
      * @param {Object} cohortArrays - Analysis results from WASM
      * @param {Object} activity - Activity instance for highlighting logic
+     * @param {Function|null} nodeFilter - From makeActivityNodeFilter
      * @param {number} cohortIndexOffset - Offset to add to cohort indices for global tracking
      * @returns {{cohortsProcessed: number, tokensHighlighted: number}} - Counts for indexing and metadata
      */
-    function highlightBatch(batch, cohortArrays, activity, cohortIndexOffset = 0) {
+    function highlightBatch(batch, cohortArrays, activity, nodeFilter, cohortIndexOffset = 0) {
         const { text: plainText, positionMap, textNodes } = batch;
 
         const cohortArray = getCohortArray(cohortArrays);
 
         // Build token positions using the batch's position map
-        const tokenPositions = buildTokenPositionsForBatch(
+        const tokenPositions = buildTokenPositions(
             cohortArrays,
             plainText,
             positionMap,
             activity,
+            nodeFilter,
             cohortIndexOffset
         );
 
@@ -598,10 +603,64 @@
     }
 
     /**
-     * Build token positions for a batch, similar to buildTokenPositionsWithActivity
-     * but without the allowed-roots logic (batches are pre-filtered).
+     * Decide which text nodes Reading Activities may annotate. Shared by the
+     * single-pass and batched paths so both target the same text.
+     *
+     * READING TUTOR vs READING ACTIVITIES:
+     * - Reading Tutor, Explore, and user selections process ALL extracted text
+     *   (returns null), so users can click on any word.
+     * - Reading Activities skip page chrome (header/nav/footer, or chrome-like
+     *   id/class names) and prefer <main>/<article> when those hold at least a
+     *   third of the text; otherwise we assume poor semantic markup and use the
+     *   whole page minus chrome.
+     *
+     * @param {Array} positionMap - Position map covering all text to be annotated
+     * @param {Object} activity - Activity instance (its topic/activity decide whether to filter)
+     * @param {Range|null} selectionRange - User selection; when present, nothing is filtered
+     * @returns {Function|null} - Predicate on text nodes, or null for "allow all"
      */
-    function buildTokenPositionsForBatch(cohortArrays, plainText, positionMap, activity, cohortIndexOffset) {
+    function makeActivityNodeFilter(positionMap, activity, selectionRange) {
+        if (selectionRange) return null;
+        if (activity && (activity.topic === 'reading-tutor' || activity.activity === 'explore')) return null;
+
+        const contentRoots = Array.from(document.querySelectorAll('main, article'));
+        // Whole words only (split on spaces, hyphens, underscores, and camelCase),
+        // so "siteHeader" and "main-nav" are chrome but "headerless" isn't "header".
+        const chromeRe = /(^|[\s_-])(header|footer|nav|navbar|navigation|menu|sidebar|toolbar|masthead|breadcrumbs?)($|[\s_-])/i;
+        const chromeCache = new Map();
+
+        // Stop at <main>/<article>: everything inside a content landmark is content,
+        // even when it or a page-wide wrapper has a chrome-like class
+        // (biblegateway.com: <main class="with-sidebar"> inside <div class="nav-content">).
+        function isChrome(el) {
+            if (!el || el === document.body || el.tagName === 'MAIN' || el.tagName === 'ARTICLE') return false;
+            if (!chromeCache.has(el)) {
+                chromeCache.set(el, el.tagName === 'HEADER' || el.tagName === 'FOOTER' || el.tagName === 'NAV' ||
+                    chromeRe.test(`${el.id} ${el.getAttribute('class') || ''}`.replace(/([a-z])([A-Z])/g, '$1-$2')) ||
+                    isChrome(el.parentElement));
+            }
+            return chromeCache.get(el);
+        }
+
+        const loose = (node) => !isChrome(node.parentElement);
+        const strict = (node) => loose(node) && contentRoots.some(root => root.contains(node));
+        // Count only text nodes that contain Cyrillic, so interface text in other
+        // languages doesn't skew the ratio (and the batched path, which drops
+        // non-Cyrillic batches, agrees).
+        const textLength = (filter) => positionMap.reduce((sum, m) => sum +
+            (CYRILLIC_REGEX.test(m.node.nodeValue) && filter(m.node) ? m.plainTextEnd - m.plainTextStart : 0), 0);
+
+        if (contentRoots.length && textLength(strict) * 3 >= textLength(() => true)) return strict;
+        // Never filter away everything: a misfiring heuristic must not make
+        // activities silently do nothing.
+        return textLength(loose) > 0 ? loose : null;
+    }
+
+    /**
+     * Build token positions from cohorts and plain text, skipping tokens whose
+     * text node is rejected by nodeFilter (see makeActivityNodeFilter).
+     */
+    function buildTokenPositions(cohortArrays, plainText, positionMap, activity, nodeFilter, cohortIndexOffset = 0) {
         const tokenPositions = [];
         let currentOffset = 0;
 
@@ -621,6 +680,14 @@
 
             currentOffset = cohortStart;
             const cohortEnd = currentOffset + cohortToken.length;
+
+            if (nodeFilter) {
+                const coveringMap = positionMap.find(m => cohortStart >= m.plainTextStart && cohortStart < m.plainTextEnd);
+                if (coveringMap && !nodeFilter(coveringMap.node)) {
+                    currentOffset = cohortEnd;
+                    continue;
+                }
+            }
 
             // Global cohort index for consistent tracking across batches
             const globalCohortIndex = cohortIndexOffset + i;
@@ -652,7 +719,9 @@
         const { plainText, positionMap, textNodes } = analysisResult;
 
         // Phase 2: Build token position mappings using activity logic
-        const tokenPositions = buildTokenPositionsWithActivity(cohortArrays, plainText, positionMap, activity, selectionRange);
+        window.RLTKUtils.TokenSelector.reset();
+        const nodeFilter = makeActivityNodeFilter(positionMap, activity, selectionRange);
+        const tokenPositions = buildTokenPositions(cohortArrays, plainText, positionMap, activity, nodeFilter);
 
         // Phase 3: Apply highlighting using position mappings
         applyHighlightingWithPositions(tokenPositions, positionMap, textNodes, activity);
@@ -852,132 +921,6 @@
             hash |= 0;
         }
         return `${hash >>> 0}:${text.length}`;
-    }
-
-    /**
-     * Phase 2: Build token positions from cohorts and plain text
-     */
-    function buildTokenPositionsWithActivity(cohortArrays, plainText, positionMap, activity, selectionRange) {
-        // Precompute allowed roots for targeting heuristics.
-        //
-        // READING TUTOR vs READING ACTIVITIES:
-        // - Reading Tutor always processes the ENTIRE page (including header/nav/footer)
-        //   so users can click on any word to see translations and grammar tables.
-        // - Reading Activities focus annotations within <main>/<article> to avoid
-        //   distracting users with exercises in navigation chrome.
-        //
-        // FALLBACK BEHAVIOR for Reading Activities:
-        // If <main>/<article> contains less than 1/3 of the page's text, we assume the
-        // page doesn't use semantic markup properly and fall back to the whole document
-        // (still excluding obvious chrome like header/nav/footer).
-        const allowedRoots = Array.from(document.querySelectorAll('main, article'));
-        const hasAllowedRoots = allowedRoots.length > 0;
-        const blacklistRe = /(header|footer|nav|menu|sidebar|toolbar|masthead|breadcrumb)/i;
-        // 1/3 threshold: if main/article has less than a third of the text, assume poor semantic markup
-        const FALLBACK_MIN_TEXT_RATIO = 1 / 3;
-        // Reading Tutor and Explore activity intentionally process the whole page
-        const applyChromeBlacklist = !(activity && (activity.topic === 'reading-tutor' || activity.activity === 'explore'));
-
-        function isNodeAllowed(textNode, enforceAllowedRoots) {
-            if (selectionRange) return true;
-            const el = textNode && textNode.parentElement;
-            if (!el) return true;
-
-            if (applyChromeBlacklist) {
-                let cur = el;
-                while (cur && cur !== document.body) {
-                    if (cur.tagName === 'HEADER' || cur.tagName === 'FOOTER' || cur.tagName === 'NAV') {
-                        return false;
-                    }
-                    const idClass = `${cur.id || ''} ${cur.className || ''}`;
-                    if (blacklistRe.test(idClass)) {
-                        return false;
-                    }
-                    cur = cur.parentElement;
-                }
-            }
-
-            if (hasAllowedRoots && enforceAllowedRoots) {
-                return allowedRoots.some(root => root.contains(el));
-            }
-            return true;
-        }
-
-        function getTextLength(enforceAllowedRoots) {
-            let total = 0;
-            for (const mapping of positionMap) {
-                if (isNodeAllowed(mapping.node, enforceAllowedRoots)) {
-                    total += (mapping.plainTextEnd - mapping.plainTextStart);
-                }
-            }
-            return total;
-        }
-
-        function buildTokenPositions(enforceAllowedRoots) {
-            const tokenPositions = [];
-            let currentOffset = 0;
-
-            // Reset TokenSelector so selection starts fresh for this run
-            window.RLTKUtils.TokenSelector.reset();
-
-            const cohortArray = getCohortArray(cohortArrays);
-            if (!cohortArray.length) return tokenPositions;
-
-            for (let i = 0; i < cohortArray.length; i++) {
-                const cohort = cohortArray[i];
-
-                // Only process word cohorts
-                if (cohort.w === undefined) continue;
-
-                const cohortToken = cohort.w;
-                if (cohortToken === '') continue;
-
-                const cohortStart = plainText.indexOf(cohortToken, currentOffset);
-                if (cohortStart === -1) continue;
-
-                currentOffset = cohortStart;
-                const cohortEnd = currentOffset + cohortToken.length;
-
-                // Find the text-node mapping that covers this token start to apply DOM heuristics
-                const coveringMap = positionMap.find(m => cohortStart >= m.plainTextStart && cohortStart < m.plainTextEnd);
-                if (coveringMap && !isNodeAllowed(coveringMap.node, enforceAllowedRoots)) {
-                    currentOffset = cohortEnd;
-                    continue;
-                }
-
-                // Use the activity's logic to determine if this token should be highlighted
-                // Pass cohort index so activities can use TokenSelector
-                if (activity.shouldHighlightToken(cohort, i)) {
-                    tokenPositions.push({
-                        start: currentOffset,
-                        end: cohortEnd,
-                        text: cohortToken,
-                        cohortIndex: i,
-                        cohort: cohort
-                    });
-                }
-
-                currentOffset = cohortEnd;
-            }
-
-            return tokenPositions;
-        }
-
-        const primaryEnforceAllowedRoots = !(activity && (activity.topic === 'reading-tutor' || activity.activity === 'explore'));
-        const primary = buildTokenPositions(primaryEnforceAllowedRoots);
-
-        if (hasAllowedRoots && !selectionRange && primaryEnforceAllowedRoots) {
-            const totalTextLength = Math.max(1, positionMap.reduce((sum, m) => sum + (m.plainTextEnd - m.plainTextStart), 0));
-            const primaryTextLength = getTextLength(true);
-            const coverageRatio = primaryTextLength / totalTextLength;
-
-            if (coverageRatio < FALLBACK_MIN_TEXT_RATIO) {
-                const fallback = buildTokenPositions(false);
-                return fallback.length > primary.length ? fallback : primary;
-            }
-        }
-
-        return primary;
     }
 
     /**
@@ -1333,24 +1276,51 @@
                         sendResponse({ success: true, batching: true });
 
                         (async () => {
+                            const runId = ++batchRunId;
+                            const updateBatchProgressAttributes = (progress) => {
+                                if (runId !== batchRunId || !document.documentElement) return;
+                                const root = document.documentElement;
+                                root.dataset.rltkBatchRun = String(runId);
+                                root.dataset.rltkBatchTotal = String(progress.total ?? 0);
+                                root.dataset.rltkBatchProcessed = String(progress.processed ?? 0);
+                                root.dataset.rltkBatchFailed = String(progress.failed ?? 0);
+                                root.dataset.rltkBatchCompleted = String(!!progress.completed);
+                                root.dataset.rltkBatchAborted = String(!!progress.aborted);
+                                if (isReadingTutor) {
+                                    readingTutorMetadata.totalBatches = Number(progress.total ?? 0);
+                                    readingTutorMetadata.processedBatches = Number(progress.processed ?? 0);
+                                }
+                                notifyReadingTutorBatchProgress({
+                                    total: progress.total ?? 0,
+                                    processed: progress.processed ?? 0,
+                                    failed: progress.failed ?? 0,
+                                    completed: !!progress.completed,
+                                    aborted: !!progress.aborted
+                                });
+                            };
+
+                            // Mark the run as started without publishing progress: the side
+                            // panel saves progress as the Resume point, which isn't known yet.
+                            document.documentElement.dataset.rltkBatchRun = String(runId);
+                            let resumeFromBatch = Number(request.resumeFromBatch || 0);
+                            // An aborted run reports where it stood (keeping the Resume point)
+                            // and stops before touching any shared state.
+                            const reportAborted = () => updateBatchProgressAttributes({
+                                total: resumeFromBatch ? readingTutorBatchState.totalBatches : 0,
+                                processed: resumeFromBatch,
+                                aborted: true
+                            });
                             try {
-                                if (isEnhanceAborted(abortToken)) return;
+                                if (isEnhanceAborted(abortToken)) return reportAborted();
                                 // Create and prepare the activity upfront
                                 const activity = window.ActivityFactory.createActivity(selections);
                                 await activity.prepare();
+                                if (isEnhanceAborted(abortToken)) return reportAborted();
 
-                                if (isEnhanceAborted(abortToken)) return;
-
-                                if (window.RLTKUtils && window.RLTKUtils.TokenSelector) {
-                                    window.RLTKUtils.TokenSelector.reset();
-                                }
+                                window.RLTKUtils.TokenSelector.reset();
 
                                 const batches = extractTextInBatches(cyrillicRoot, rangeForUse);
-                                let resumeFromBatch = Number(request.resumeFromBatch || 0);
-                                if (isReadingTutor) {
-                                    readingTutorMetadata.totalBatches = batches.length;
-                                    readingTutorMetadata.processedBatches = resumeFromBatch;
-                                }
+                                const nodeFilter = makeActivityNodeFilter(batches.flatMap(b => b.positionMap), activity, rangeForUse);
                                 if (!isReadingTutor || !resumeFromBatch) {
                                     readingTutorBatchState = {
                                         cohortCounts: [],
@@ -1372,32 +1342,11 @@
                                     readingTutorMetadata.tokenCount = tokenCounts.reduce((sum, count) => sum + Number(count || 0), 0);
                                 };
 
-                                const updateBatchProgressAttributes = (progress) => {
-                                    if (!document || !document.documentElement) return;
-                                    const root = document.documentElement;
-                                    root.dataset.rltkBatchTotal = String(progress.total ?? 0);
-                                    root.dataset.rltkBatchProcessed = String(progress.processed ?? 0);
-                                    root.dataset.rltkBatchFailed = String(progress.failed ?? 0);
-                                    root.dataset.rltkBatchCompleted = String(!!progress.completed);
-                                    if (isReadingTutor) {
-                                        readingTutorMetadata.totalBatches = Number(progress.total ?? 0);
-                                        readingTutorMetadata.processedBatches = Number(progress.processed ?? 0);
-                                    }
-                                    notifyReadingTutorBatchProgress({
-                                        total: progress.total ?? 0,
-                                        processed: progress.processed ?? 0,
-                                        failed: progress.failed ?? 0,
-                                        completed: !!progress.completed,
-                                        aborted: !!progress.aborted
-                                    });
-                                };
-
                                 const batchProgress = {
                                     total: batches.length,
                                     processed: resumeFromBatch,
                                     failed: 0,
-                                    completed: false,
-                                    startedAt: Date.now()
+                                    completed: false
                                 };
                                 updateBatchProgressAttributes(batchProgress);
 
@@ -1453,7 +1402,7 @@
                                             }
                                             try {
                                                 if (isEnhanceAborted(abortToken)) break;
-                                                const { cohortsProcessed, tokensHighlighted } = highlightBatch(batch, response.data, activity, cohortIndexOffset);
+                                                const { cohortsProcessed, tokensHighlighted } = highlightBatch(batch, response.data, activity, nodeFilter, cohortIndexOffset);
                                                 cohortIndexOffset += cohortsProcessed;
                                                 if (isReadingTutor) {
                                                     cohortCounts[batchIndex] = cohortsProcessed;
@@ -1507,9 +1456,9 @@
 
                                 batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
                                 batchProgress.failed = failedBatches;
-                                batchProgress.completed = true;
+                                // An aborted run (pause, tab switch, restore) is not "completed".
+                                batchProgress.completed = !wasAborted;
                                 batchProgress.aborted = wasAborted;
-                                batchProgress.completedAt = Date.now();
                                 updateBatchProgressAttributes(batchProgress);
                                 sendRootsSummaryIfReady(selections);
                             } catch (error) {
@@ -1518,9 +1467,7 @@
                                     total: 0,
                                     processed: 0,
                                     failed: 1,
-                                    completed: true,
-                                    startedAt: Date.now(),
-                                    completedAt: Date.now()
+                                    completed: true
                                 };
                                 updateBatchProgressAttributes(failedProgress);
                             }

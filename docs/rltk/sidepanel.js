@@ -1709,7 +1709,7 @@ class RussianToolsSidePanel {
         // Register the paused state synchronously, before awaiting the abort
         // round-trip. Otherwise a batch completion that races in during the
         // await is handled while readingTutorPaused is still false and falls
-        // into the "completed && !aborted" branch, which clears the progress
+        // into the "completed" branch, which clears the progress
         // label and resets the paused state — the pause would lose the race.
         // Setting it first makes the abort win: any progress arriving after is
         // handled by the paused branch, which keeps the label visible.
@@ -2286,11 +2286,13 @@ class RussianToolsSidePanel {
                     return;
                 }
 
-                if (total >= 1 && !completed) {
+                if (aborted) {
+                    this.updateReadingTutorBatchProgress(progress);
+                } else if (total >= 1 && !completed) {
                     this.readingTutorBatchInProgress = true;
                     this.setReadingTutorProcessing(true);
                     this.updateReadingTutorBatchProgress(progress);
-                } else if (completed && !aborted) {
+                } else if (completed) {
                     this.readingTutorBatchInProgress = false;
                     this.updateReadingTutorBatchProgress(null);
                     this.isProcessing = false;
@@ -2304,8 +2306,6 @@ class RussianToolsSidePanel {
                         this.ackReadingTutorRefresh(tabId);
                         this.sendReadingTutorWatch(true, tabId);
                     }
-                } else if (aborted) {
-                    this.updateReadingTutorBatchProgress(progress);
                 }
             }
         });

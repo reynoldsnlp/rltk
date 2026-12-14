@@ -126,6 +126,7 @@ Prefer these over inline setup:
 |---|---|
 | `openFixture(page, browserContext, testInfo, fixtureName)` | `goto` + resolve the tab id → `{ fixtureUrl, tabId }` |
 | `openSidePanel(browserContext, extensionId, tabId, opts)` | open the side panel + `waitForSidePanelReady`; `opts.waitForReadingTutor: false` to skip the RT-ready wait |
+| `startActivity(sidePanelPage, topic, activity, { minDistance })` | Reading activities tab → pick topic/activity → set min words between exercises (default 0 = every token) → click Enhance |
 | `waitForReadingTutorSettled(page, sidePanelPage)` | reading-tutor "safe to interact": spans **and** `#reading-tutor-refresh-wrapper` visible |
 | `waitForActivitySettled(page, sidePanelPage, { spanSelector })` | reading-activities "enhancement done": spans **and** `#restore-button` enabled **and** enhance button not `Processing…` |
 | `injectSlowEnhance(page, { delayMs, paragraphs, paragraphText })` | slow each analysis batch for deterministic pause/progress windows |
@@ -142,8 +143,11 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 - **Reading-activities enhancement finished:** `#restore-button` is **enabled**. It is
   disabled both initially *and* while processing; `setCompletedState()` enables it.
   The enhance button label also leaves `Processing…`.
-- **Batch progress:** `document.documentElement.dataset.rltkBatch{Total,Processed,Failed,Completed}`.
+- **Batch progress:** `document.documentElement.dataset.rltkBatch{Run,Total,Processed,Failed,Completed,Aborted}`.
   Read all of them in **one** `page.evaluate` inside the poll (they mutate during processing).
+  `Run` increments when each batched run starts (only the newest run publishes), so wait
+  for it to change to know *your* run began. An aborted run reports `Completed=false`,
+  `Aborted=true`.
 - **Page changed / needs re-analysis:** `#reading-tutor-refresh[data-dirty="true"]`.
 - **Reading-tutor spans:** `.ʁ-reading-tutor`. **Activity spans:** `.ʁ-noun-mc`,
   `.ʁ-click-green`, `.ʁ-stress`, `.ʁ-root-mc`, etc. Roots *color* fragments are
@@ -154,6 +158,18 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### ✅ *"pause shows resume during analysis"*: pause the initial run of a multi-batch page
+The test paused a run started by clicking Refresh (two analyses), inside a single
+slowed batch. When it gained "an aborted run reports `Aborted=true`, `Completed=false`"
+assertions, it failed intermittently on a loaded machine: the aborted report never
+arrived. ❌ Widening the per-batch delay 2000 → 5000 ms did **not** fix it (the
+two-analysis dead end below, again). Redesigned like *"spinner reserves space when
+hidden"*: `injectSlowEnhance` with several paragraphs, open the panel, pause the
+**initial** auto-enhancement once `#reading-tutor-batch-progress` is visible, then
+poll the aborted/completed attributes atomically. The exact stall in the old design
+was not pinned down. Note: stress-testing with more than 4 workers says little,
+because more than 4 crash from memory contention (see "Cap local workers at 4").
 
 ### ✅ Startup race: tab click before `checkAccess()` left the tutor idle (product bug)
 Symptom: ~1 in 15 runs of tests that open the side panel and immediately click the

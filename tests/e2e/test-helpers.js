@@ -58,6 +58,24 @@ async function openSidePanel(browserContext, extensionId, tabId, options = {}) {
   return sidePanelPage;
 }
 
+// On an open side panel: switch to Reading activities, pick a topic and
+// activity, set the minimum words between exercises (0 = every eligible
+// token), and click Enhance.
+async function startActivity(sidePanelPage, topic, activity, { minDistance = 0 } = {}) {
+  await sidePanelPage.click('.tab-button[data-tab="reading-activities"]');
+  await sidePanelPage.selectOption('#topic-menu', topic);
+  await sidePanelPage.waitForFunction(() => {
+    const select = document.querySelector('#activity-menu');
+    return select && select.options.length > 1;
+  }, { timeout: 5000 });
+  await sidePanelPage.selectOption('#activity-menu', activity);
+  await sidePanelPage.$eval('#density-slider', (el, value) => {
+    el.value = String(value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, minDistance);
+  await sidePanelPage.click('#enhance-button');
+}
+
 // Canonical "reading tutor analysis has settled" wait. The two weak signals
 // specs use today each race: ".ʁ-reading-tutor spans exist" is true mid-analysis
 // (spans stream in), and the refresh button is hidden while processing. Waiting
@@ -121,6 +139,7 @@ module.exports = {
   waitForSidePanelReady,
   openFixture,
   openSidePanel,
+  startActivity,
   waitForReadingTutorSettled,
   waitForActivitySettled,
   injectSlowEnhance,

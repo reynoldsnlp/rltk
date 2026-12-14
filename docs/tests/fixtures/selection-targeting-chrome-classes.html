@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Selection Targeting Chrome-Class Fixture</title>
+</head>
+<!-- Mirrors biblegateway.com: a page-wide wrapper and <main> both carry
+     chrome-like class names ("nav-content", "with-sidebar"). -->
+<body>
+  <div class="nav-content">
+    <nav>
+      <ul>
+        <li>Меню: стол, дом, кот</li>
+      </ul>
+    </nav>
+    <main class="page-content with-sidebar">
+      <!-- camelCase chrome class inside <main>: still page chrome. -->
+      <div class="breadcrumbNav"><p>Книга, окно, город.</p></div>
+      <!-- "headerless" contains "header" but is not page chrome. -->
+      <div class="passage-text headerless">
+        <p>В начале было Слово, и Слово было у Бога. Дом стоит рядом. Кот спит на столе.</p>
+        <p>Дополнительный абзац с существительными: книга, окно, город.</p>
+      </div>
+    </main>
+  </div>
+  <!-- Russian outside <main> (and outside the "nav-content" wrapper): excluded,
+       because <main> holds most of the Russian text. The long English block
+       must not count toward that ratio. -->
+  <div id="related"><p>Ещё одна книга про город.</p></div>
+  <div id="english">
+    <p>This page is part of a reading site whose interface is in English. The
+    interface text includes the site description, links to other translations,
+    reading plans, audio options, study tools, account settings, newsletters,
+    and a long list of other resources. None of this text is Russian, so it
+    should have no say in where Russian reading activities are placed on the
+    page. It is deliberately long so that, if it were counted, the Russian text
+    inside the main element would fall well below a third of the page's text.
+    This page is part of a reading site whose interface is in English. The
+    interface text includes the site description, links to other translations,
+    reading plans, audio options, study tools, account settings, newsletters,
+    and a long list of other resources. None of this text is Russian, so it
+    should have no say in where Russian reading activities are placed on the
+    page. It is deliberately long so that, if it were counted, the Russian text
+    inside the main element would fall well below a third of the page's text.</p>
+  </div>
+</body>
+</html>
