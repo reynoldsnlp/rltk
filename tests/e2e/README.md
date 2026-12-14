@@ -159,6 +159,16 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ *"enhances long page without crashing"*: teardown closed the tab mid-Enhance (test race)
+Intermittent `Protocol error (Page.handleJavaScriptDialog): ... session closed`.
+`waitForBatchProgress` accepts progress from *any* batched run, including the reading
+tutor's auto-run, so the test could end before the side panel's Enhance returned.
+Teardown closes the fixture tab first; the pending Enhance then fails ("Script injection
+failed: No tab with id"), the side panel `alert()`s, and closing it with the dialog open
+throws. Reproduced deterministically (close the tab right after clicking Enhance)
+both with and without the 2026-12-13 bug-fix batch, so it was pre-existing. Fix: after
+the progress wait, also wait for `#restore-button` to be enabled (Enhance finished).
+
 ### ✅ *"pause shows resume during analysis"*: pause the initial run of a multi-batch page
 The test paused a run started by clicking Refresh (two analyses), inside a single
 slowed batch. When it gained "an aborted run reports `Aborted=true`, `Completed=false`"

@@ -109,8 +109,12 @@ test.describe('Batch Processing for Long Pages', () => {
         expect(textLength).toBeGreaterThan(20000);
 
         // This is the main test - ensure batch processing starts and progresses
-        await openSidePanelForActivity(browserContext, extensionId, tabId, 'color');
+        const sidePanelPage = await openSidePanelForActivity(browserContext, extensionId, tabId, 'color');
 
         await waitForBatchProgress(page, { timeout: 150000 });
+        // Progress can come from the reading tutor's auto-run before the side panel's
+        // Enhance has returned. Wait for Enhance to finish (restore enabled) so teardown
+        // doesn't close the tab mid-Enhance, which makes the side panel alert().
+        await expect(sidePanelPage.locator('#restore-button')).toBeEnabled({ timeout: 15000 });
     });
 });

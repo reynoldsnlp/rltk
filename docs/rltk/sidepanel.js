@@ -2215,7 +2215,8 @@ class RussianToolsSidePanel {
 
         const densitySlider = document.getElementById('density-slider');
         if (densitySlider) {
-            densitySlider.addEventListener('input', (e) => {
+            // 'change' fires on release; 'input' would re-enhance on every drag tick
+            densitySlider.addEventListener('change', (e) => {
                 this.onDensityChange(e.target.value);
             });
         }
@@ -2438,6 +2439,8 @@ class RussianToolsSidePanel {
      * Handles permission requests if necessary.
      */
     async enhancePage() {
+        // Retrying from inside runExclusive would wait on our own lock forever
+        let retryAfterPermission = false;
         await this.runExclusive(async () => {
             if (this.isProcessing) {
                 if (this.processingContext === 'reading-tutor' && this.currentTab !== 'reading-tutor') {
@@ -2520,9 +2523,8 @@ class RussianToolsSidePanel {
                             const granted = await chrome.permissions.request({ origins: [origin] });
 
                             if (granted) {
-                                // Retry enhancement with the new permission.
-                                this.isProcessing = false;
-                                await this.enhancePage();
+                                // Retry enhancement with the new permission (after the lock is released).
+                                retryAfterPermission = true;
                                 return;
                             }
                         }
@@ -2551,6 +2553,7 @@ ${errorMessage}`);
             document.getElementById('loading').style.display = 'none';
         }
         });
+        if (retryAfterPermission) await this.enhancePage();
     }
 
     async restorePage() {
@@ -3957,13 +3960,13 @@ ${errorMessage}`);
 
                 // Sort lemmas by frequency
                 const sortedLemmas = Object.keys(readingsByLemma);
-                if (this.freqDict) {
+                if (this.freqLemmaTotals) {
                     sortedLemmas.sort((a, b) => {
-                        // Use original lemma for frequency lookup
+                        // Use original lemma for frequency lookup (freqDict is lemma+POS keyed)
                         const lemmaA = readingsByLemma[a][0].originalLemma;
                         const lemmaB = readingsByLemma[b][0].originalLemma;
-                        const freqA = this.freqDict[lemmaA] || 0;
-                        const freqB = this.freqDict[lemmaB] || 0;
+                        const freqA = this.freqLemmaTotals[lemmaA] || 0;
+                        const freqB = this.freqLemmaTotals[lemmaB] || 0;
                         return freqB - freqA;
                     });
                 }
@@ -4888,7 +4891,7 @@ ${errorMessage}`);
                     `${lemma}${baseTags}+MFN+Pl+Pred`
                 ];
                 const shortForms = await Promise.all(shortInputs.map(generateForm));
-                if (shortForms.some(f => f !== '-')) {
+                if (shortForms.some(f => !f.includes('—'))) {
                     const shortLabelHtml = buildCaseLabelHtml('Short', 'Short');
                     html += `<tr><td>${shortLabelHtml}</td><td>${shortForms[0]}</td><td>${shortForms[1]}</td><td>${shortForms[2]}</td><td>${shortForms[3]}</td></tr>`;
                 }
@@ -4898,7 +4901,7 @@ ${errorMessage}`);
             if (pos !== 'Det') {
                 const compInput = `${lemma}${baseTags}+Cmpar+Pred`;
                 const compForm = await generateForm(compInput);
-                if (compForm && compForm !== '-' && !compForm.includes('impossible')) {
+                if (!compForm.includes('—') && !compForm.includes('impossible')) {
                     html += `<tr><td>Comparative</td><td colspan="4" style="text-align: center;">${compForm}</td></tr>`;
                 }
             }

@@ -149,84 +149,19 @@ async function ensureContentScriptLoaded(tabId) {
 
 // Message listener for communication between components
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    // Handle morphological analysis request (forward to offscreen)
-    if (request.action === 'morph_analysis') {
+    // Already addressed to the offscreen document, which answers directly
+    if (request.target === 'offscreen') return;
+
+    // Forward analysis/generation/model requests to the offscreen document
+    if (['morph_analysis', 'generate', 'get_model_data', 'analyze_l2'].includes(request.action)) {
         (async () => {
             try {
                 await createOffscreenDocument();
-                // Forward the request to the offscreen document with source context
                 const response = await chrome.runtime.sendMessage({
+                    ...request,
                     target: 'offscreen',
-                    action: 'morph_analysis',
-                    text: request.text,
                     sourceUrl: request.sourceUrl || sender?.tab?.url || 'unknown'
                 });
-
-                sendResponse(response);
-            } catch (error) {
-                console.error('BACKGROUND: Error:', error.message);
-                sendResponse({ success: false, error: error.message });
-            }
-        })();
-        return true; // Keep the message channel open for async response
-    }
-
-    // Handle generation request (forward to offscreen)
-    if (request.action === 'generate') {
-        (async () => {
-            try {
-                await createOffscreenDocument();
-                // Forward the request to the offscreen document
-                const response = await chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    action: 'generate',
-                    input: request.input,
-                    useStress: request.useStress
-                });
-
-                sendResponse(response);
-            } catch (error) {
-                console.error('BACKGROUND: Error:', error.message);
-                sendResponse({ success: false, error: error.message });
-            }
-        })();
-        return true; // Keep the message channel open for async response
-    }
-
-    // Handle model data request (forward to offscreen)
-    if (request.action === 'get_model_data') {
-        (async () => {
-            try {
-                await createOffscreenDocument();
-                // Forward the request to the offscreen document
-                const response = await chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    action: 'get_model_data',
-                    modelName: request.modelName,
-                    key: request.key
-                });
-
-                sendResponse(response);
-            } catch (error) {
-                console.error('BACKGROUND: Error:', error.message);
-                sendResponse({ success: false, error: error.message });
-            }
-        })();
-        return true; // Keep the message channel open for async response
-    }
-
-    // Handle L2 analysis request (forward to offscreen)
-    if (request.action === 'analyze_l2') {
-        (async () => {
-            try {
-                await createOffscreenDocument();
-                // Forward the request to the offscreen document
-                const response = await chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    action: 'analyze_l2',
-                    text: request.text
-                });
-
                 sendResponse(response);
             } catch (error) {
                 console.error('BACKGROUND: Error:', error.message);

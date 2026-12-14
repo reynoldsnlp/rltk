@@ -24,8 +24,8 @@
 
         try {
             const [impfData, perfData] = await Promise.all([
-                chrome.runtime.sendMessage({ target: 'offscreen', action: 'get_model_data', modelName: 'imperfectiveToPerfectiveVerbMap' }),
-                chrome.runtime.sendMessage({ target: 'offscreen', action: 'get_model_data', modelName: 'perfectiveToImperfectiveVerbMap' })
+                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'imperfectiveToPerfectiveVerbMap' }),
+                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'perfectiveToImperfectiveVerbMap' })
             ]);
 
             if (impfData.success) impfToPerfMap = impfData.data;

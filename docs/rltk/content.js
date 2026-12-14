@@ -1016,6 +1016,12 @@
      * Cleans up all extension-injected elements and styles.
      */
     function cleanup() {
+        // Stop any in-flight enhance run from wrapping more spans
+        enhanceAbortToken += 1;
+
+        // Restore pointer-events on ancestors blocked by the span-click override
+        resetAllSpanClickOverrides(document);
+
         // Remove injected styles
         const mainStyles = document.getElementById('rltk-main-styles');
         if (mainStyles) mainStyles.remove();
@@ -1744,7 +1750,6 @@
             }
 
             const response = await chrome.runtime.sendMessage({
-                target: 'offscreen',
                 action: 'generate',
                 input: input,
                 mode: mode

@@ -44,6 +44,7 @@ test.describe('Density controls', () => {
     await sidePanelPage.$eval('#density-slider', (el) => {
       el.value = '1';
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     // Verify storage reflects the saved value
@@ -65,6 +66,7 @@ test.describe('Density controls', () => {
     await sidePanelPage.$eval('#density-slider', (el) => {
       el.value = '10';
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(sidePanelPage.locator('#restore-button')).toBeEnabled();
     await sidePanelPage.click('#restore-button');

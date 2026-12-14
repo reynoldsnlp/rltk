@@ -100,8 +100,8 @@
 
         try {
             const [parseResponse, defResponse] = await Promise.all([
-                chrome.runtime.sendMessage({ target: 'offscreen', action: 'get_model_data', modelName: 'root_parses' }),
-                chrome.runtime.sendMessage({ target: 'offscreen', action: 'get_model_data', modelName: 'roots_definitions' })
+                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'root_parses' }),
+                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'roots_definitions' })
             ]);
 
             if (parseResponse.success) rootParses = parseResponse.data;

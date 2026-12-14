@@ -58,6 +58,36 @@ test.describe('Span click override toggle', () => {
     expect(afterDisable.overlaySpan).toBe(1);
   });
 
+  test('restore undoes pointer-events overrides on page links', async ({ page, browserContext, serviceWorker }, testInfo) => {
+    const baseURL = testInfo.project.use.baseURL;
+    const fixtureUrl = `${baseURL}/tests/fixtures/span-click-override.html`;
+
+    await page.goto(fixtureUrl);
+    await page.bringToFront();
+
+    // Same manual setup as above: the fixture's hand-made .ʁ spans stand in for enhanced ones.
+    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+    await serviceWorker.evaluate((id) => {
+      return chrome.scripting.executeScript({
+        target: { tabId: id },
+        files: ['rltk/content.js']
+      });
+    }, tabId);
+
+    await serviceWorker.evaluate((id) => {
+      return chrome.tabs.sendMessage(id, { action: 'set_span_click_override', enabled: true });
+    }, tabId);
+    await expect(page.locator('#overlay-link')).toHaveCSS('pointer-events', 'none');
+
+    await serviceWorker.evaluate((id) => {
+      return chrome.tabs.sendMessage(id, { action: 'restore' });
+    }, tabId);
+
+    await expect(page.locator('#overlay-link')).toHaveCSS('pointer-events', 'auto');
+    await page.locator('#overlay-link').click();
+    expect(await page.evaluate(() => window.overlayClicks)).toBe(1);
+  });
+
   test('help button explains the override in a modal', async ({ page, browserContext, extensionId }, testInfo) => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);

@@ -72,6 +72,7 @@ async function startActivity(sidePanelPage, topic, activity, { minDistance = 0 }
   await sidePanelPage.$eval('#density-slider', (el, value) => {
     el.value = String(value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
   }, minDistance);
   await sidePanelPage.click('#enhance-button');
 }

@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, waitForSidePanelReady, waitForActivitySettled } = require('./test-helpers');
+const { waitForFixtureTabId, waitForSidePanelReady, waitForActivitySettled, openFixture, openSidePanel } = require('./test-helpers');
 
 
 test.describe('Side panel density for MC/Cloze', () => {
@@ -45,6 +45,36 @@ test.describe('Side panel density for MC/Cloze', () => {
     await expect(sidePanelPage.locator('#density-slider')).toHaveValue('5');
   });
 
+  test('dragging the slider saves (and re-enhances) only once, on release', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+    await sidePanelPage.click('.tab-button[data-tab="reading-activities"]');
+    await sidePanelPage.selectOption('#topic-menu', 'nouns');
+    await sidePanelPage.waitForFunction(() => document.querySelector('#activity-menu')?.options.length > 1);
+    await sidePanelPage.selectOption('#activity-menu', 'mc');
+
+    // Record every saved density (onDensityChange saves, then re-enhances).
+    await sidePanelPage.evaluate(() => {
+      window.savedDensities = [];
+      chrome.storage.onChanged.addListener((changes) => {
+        const change = changes.rltk_token_selector_minDistance;
+        if (change) window.savedDensities.push(change.newValue);
+      });
+    });
+
+    // A drag fires many input events, then one change on release.
+    await sidePanelPage.$eval('#density-slider', (el) => {
+      for (const value of ['2', '3']) {
+        el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await sidePanelPage.$eval('#density-slider', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+
+    // Writes land in call order, so a save from an input event would precede this one.
+    await expect.poll(() => sidePanelPage.evaluate(() => window.savedDensities)).toEqual([3]);
+  });
+
   test('saves density in side panel and applies to nouns MC/Cloze', async ({ page, browserContext, extensionId }, testInfo) => {
     // 1) Open nouns fixture
     const baseURL = testInfo.project.use.baseURL;
@@ -72,6 +102,7 @@ test.describe('Side panel density for MC/Cloze', () => {
     await sidePanelPage.$eval('#density-slider', (el) => {
       el.value = '1';
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     // Verify storage reflects the saved value
@@ -93,6 +124,7 @@ test.describe('Side panel density for MC/Cloze', () => {
     await sidePanelPage.$eval('#density-slider', (el) => {
       el.value = '10';
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(sidePanelPage.locator('#restore-button')).toBeEnabled();
     await sidePanelPage.click('#restore-button');

@@ -66,6 +66,7 @@ test.describe('Roots Activities', () => {
       if (slider) {
         slider.value = '0';
         slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
       }
     });
 

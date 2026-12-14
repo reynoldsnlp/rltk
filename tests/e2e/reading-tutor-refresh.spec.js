@@ -107,6 +107,29 @@ test.describe('Reading Tutor refresh observer', () => {
     await waitForReadingTutorSettled(page, sidePanelPage);
   });
 
+  test('restore during analysis aborts the in-flight run', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
+    await page.bringToFront();
+
+    // Same slowed multi-batch setup as the pause test: restore lands mid-run.
+    await injectSlowEnhance(page, {
+      delayMs: 1500,
+      paragraphs: 12,
+      paragraphText: 'Это тестовый текст. '.repeat(100),
+    });
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+    await expect(sidePanelPage.locator('#reading-tutor-batch-progress')).toBeVisible({ timeout: 20000 });
+
+    await serviceWorker.evaluate((id) => chrome.tabs.sendMessage(id, { action: 'restore' }), tabId);
+
+    // The run must stop (not complete) and leave no spans behind (read atomically).
+    await expect.poll(() => page.evaluate(() => {
+      const d = document.documentElement.dataset;
+      const spans = document.querySelectorAll('.ʁ-reading-tutor').length;
+      return `aborted=${d.rltkBatchAborted} completed=${d.rltkBatchCompleted} spans=${spans}`;
+    }), { timeout: 30000 }).toBe('aborted=true completed=false spans=0');
+  });
+
   test('spinner reserves space when hidden', async ({ page, browserContext, extensionId }, testInfo) => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
     await page.bringToFront();
