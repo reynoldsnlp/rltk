@@ -7,3 +7,37 @@ Before writing, changing, or debugging any test in `tests/e2e/`, read `tests/e2e
 - Before trying to fix a failing or flaky test, check its "Attempt log" for approaches already ruled out, and add an entry for what you try.
 - Never run more than 4 workers (the suite is memory-bound; more crash). Reproduce flakes at the default settings.
 - Follow its rules for helpers, settle waits, and timing-sensitive tests (no `waitForTimeout`, no widening timeouts as a fix).
+
+## Keeping this file accurate
+This file orients agents to the project. When your change makes anything here inaccurate (a moved file, a renamed contract, a new convention), update this file in the same commit. Record only stable facts that are hard to discover by reading the code: no line numbers, no exhaustive lists, nothing that only matters to one task. Reviews should check that this file still matches the code.
+
+## Architecture
+RLTK (Russian Language ToolKit) is a Chrome MV3 extension that also runs as a website (GitHub Pages, served from `docs/`) using the same code.
+
+- **Layout:** `docs/rltk/` holds the canonical shared code. `src/` is the extension root: `src/manifest.json`, plus `src/rltk/`, which is mostly relative symlinks into `docs/rltk/`. Only the extension-only files (`background.js`, `options/`) are real files there. Edit files in `docs/rltk/`, and when you add a top-level entry there, add a matching symlink in `src/rltk/`.
+- **No build step:** everything is plain scripts sharing globals. There are no ES modules or bundlers, and script order in the HTML and loader lists matters.
+- **Contexts:**
+  - Service worker: `background.js`. It routes messages and injects content scripts.
+  - Content scripts: injected into pages on demand. They enhance the page text, and the topics live here.
+  - Side panel: `sidepanel.js` defines `RussianToolsSidePanel`. Feature files in `sidepanel/` add methods with `Object.assign(RussianToolsSidePanel.prototype, {...})` and are loaded by `sidepanel.html`.
+  - Offscreen document: `offscreen.js` runs the HFST analyzer/generator and the CG3 disambiguator as WASM.
+- **Routing:** `utils/routes.js` is the single source for the content-script bundle (in injection order) and for which messages go to the offscreen document or the content script. Both `background.js` and the website load it.
+- **Messaging:** callers don't address the offscreen document directly. The background forwards offscreen actions there. Replies have the shape `{success, data}` (or `{success: false, error}`).
+- **Website:** `docs/web/chrome-shim.js` emulates the `chrome.*` APIs over a message bus between iframes. `web-loader.js` loads the shim first on the website and does nothing in the extension. `bootstrap.js` and `config.js` set up the page. A change to messaging, storage, or tabs usually needs to work in both the extension and the shim.
+
+## Topics
+Each grammar topic in `docs/rltk/topics/` registers itself in global tables: `FilterFuncs` (which tokens match), `EnhanceFuncs["topic-activity"]` (activities such as color, click, mc, and cloze), and optionally `SubFilterFuncs` and `TopicInitFuncs`. `activities.js` dispatches to them. Shared helpers for building multiple-choice and cloze items, choosing readings, and stripping stress are on `RLTKUtils` in `utils/misc.js`; use those rather than writing per-topic copies.
+
+## Russian data conventions
+- The analyzer's lemmas are unstressed. Tense tags are `Prs`, `Pst`, and `Fut`.
+- Match tags as exact elements of a reading's tag array, not as substrings.
+- To generate a form, copy the reading's tags and change only the tag that differs.
+- The imperfective future is analytic: generate быть (Fut) and the infinitive.
+- Passive participles need the transitive (TV) tag.
+- Stress marks are U+0301 and U+0300. Stripping stress keeps ё, but `removeAccents` also folds ё to е.
+
+## Scripts, packaging, and CI
+- `scripts/preflight-offscreen-resources.sh` downloads the language models, which are not committed.
+- `scripts/package_files.py` lists exactly what goes into the store zip. `scripts/package_extension.sh` builds the zip and fails if anything the extension loads is missing. `build_zip.sh` wraps both for releases, but it contacts the Chrome Web Store, so don't run it end to end.
+- CI (`.github/workflows/playwright.yml`) runs the tests in shards inside a prebuilt container image on ghcr.io. The image is rebuilt only when its inputs change (`scripts/ci-image-tag.sh`). If you add a tool or dependency that the tests need, update `.github/ci/Dockerfile`.
+- Run tests with `npm test`; see `tests/e2e/README.md`. Only one test run at a time: they share a server port.
