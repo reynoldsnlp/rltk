@@ -87,4 +87,22 @@ test.describe('Side panel generation', () => {
     expect(unknownRows).not.toContain('Short');
     expect(unknownRows).not.toContain('Comparative');
   });
+
+  test('pronoun paradigms label the prepositional case "Prep", like other tables', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    test.setTimeout(90000);
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
+
+    // A single lemma group auto-expands its paradigm.
+    await selectCohort(serviceWorker, { w: 'я', rs: [{ l: 'я', ts: ['Pron', 'Pers', 'Sg1', 'Nom'] }] });
+    let rows = null;
+    await expect.poll(() => sidePanelPage.evaluate(() => {
+      const table = document.querySelector('.lemma-group .paradigm-table');
+      return table && Array.from(table.querySelectorAll('tbody tr td:first-child'), td => td.textContent.trim());
+    }).then(r => (rows = r)), { timeout: 60000 }).toBeTruthy();
+    expect(rows).toEqual(['Nom', 'Acc', 'Gen', 'Prep', 'Dat', 'Inst']);
+    await expect(sidePanelPage.locator('.paradigm-table .case-tooltip', { hasText: 'Prep' })).toHaveCount(1);
+  });
 });

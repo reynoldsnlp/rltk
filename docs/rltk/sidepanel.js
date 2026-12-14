@@ -12,14 +12,12 @@
 
 class RussianToolsSidePanel {
     constructor() {
-        this.activitySelectors = {};
         this.isProcessing = false;
         this.freqDict = null;
         this.pageEnhanced = false;
         this.readingTutorRestoreHash = null;
         this.readingTutorValidationHash = null;
         this.lastReadingTutorSelectionHash = null;
-        this.readingTutorPollTimer = null;
         this.readingTutorInstructionsDismissed = false;
         this.lastReadingTutorSelectionIndex = null;
         this.lastReadingTutorSelectionData = null;
@@ -56,7 +54,6 @@ class RussianToolsSidePanel {
             sortKey: 'll',
             sortDir: 'desc',
             totalTokens: 0,
-            significanceElbow: null,
             quizMode: false,
             hideFunctionWords: false,
             // Words picked for export, keyed by row.key; kept across page refreshes.
@@ -239,7 +236,6 @@ class RussianToolsSidePanel {
                 hash: this.lastReadingTutorSelectionHash || null,
                 restoreHash: this.readingTutorRestoreHash || null,
                 validationHash: this.readingTutorValidationHash || null,
-                processedHash: this.readingTutorRestoreHash || null,
                 instructionsDismissed: this.readingTutorInstructionsDismissed || false
             }),
             apply: (value) => {
@@ -247,11 +243,11 @@ class RussianToolsSidePanel {
                 this.lastReadingTutorSelectionData = next.data || null;
                 this.lastReadingTutorSelectionIndex = next.index ?? null;
                 this.lastReadingTutorSelectionHash = next.hash || null;
-                this.readingTutorRestoreHash = next.restoreHash || next.processedHash || null;
+                this.readingTutorRestoreHash = next.restoreHash || null;
                 this.readingTutorValidationHash = next.validationHash || null;
                 this.readingTutorInstructionsDismissed = !!next.instructionsDismissed;
             },
-            defaultValue: { data: null, index: null, hash: null, restoreHash: null, validationHash: null, processedHash: null, instructionsDismissed: false }
+            defaultValue: { data: null, index: null, hash: null, restoreHash: null, validationHash: null, instructionsDismissed: false }
         });
 
         this.registerTabState('access', {
@@ -877,30 +873,36 @@ class RussianToolsSidePanel {
     }
 
     /**
+     * Finds the OpenRussian translation HTML for a lemma, trying the POS keys in
+     * `firstKeys`, then a fixed preference order, then any entry.
+     * Returns { html, pos }, or null when nothing is available.
+     */
+    lookupTranslation(lemma, firstKeys = []) {
+        if (!this.translations || !lemma) return null;
+        const data = this.translations[lemma.replace(/\d+/g, '').replace(/\u0301/g, '').toLowerCase()];
+        if (!data) return null;
+        const order = [...firstKeys, 'noun', 'verb', 'adjective', 'adverb', 'expression', 'other'];
+        const pos = order.find(key => data[key]) || Object.keys(data)[0];
+        const html = data[pos];
+        return typeof html === 'string' ? { html, pos } : null;
+    }
+
+    /**
      * Looks up an English gloss and part of speech for a lemma using the
      * OpenRussian translation data. Returns null when nothing is available.
      */
     getVocabularyTranslation(lemma) {
-        if (!this.translations || !lemma) return null;
-        const cleanLemma = lemma.replace(/\d+/g, '').replace(/́/g, '').toLowerCase();
-        const data = this.translations[cleanLemma];
-        if (!data) return null;
-
-        const preferredOrder = ['noun', 'verb', 'adjective', 'adverb', 'expression', 'other'];
-        let posKey = preferredOrder.find(key => data[key]) || Object.keys(data)[0] || null;
-        if (!posKey) return null;
-
-        const html = data[posKey];
-        if (typeof html !== 'string') return null;
+        const translation = this.lookupTranslation(lemma);
+        if (!translation) return null;
 
         // Strip the POS badge and audio button to leave just the gloss text.
         const temp = document.createElement('div');
-        temp.innerHTML = html;
+        temp.innerHTML = translation.html;
         temp.querySelectorAll('.rltk-pos, .rltk-audio-btn').forEach(el => el.remove());
         const gloss = (temp.textContent || '').trim();
         if (!gloss) return null;
 
-        return { gloss, pos: posKey };
+        return { gloss, pos: translation.pos };
     }
 
     /**
@@ -1108,6 +1110,7 @@ class RussianToolsSidePanel {
     sortVocabularyRows(rows) {
         const { sortKey, sortDir } = this.vocabularyState;
         const direction = sortDir === 'asc' ? 1 : -1;
+        const ll = (row) => (Number.isFinite(Number(row.ll)) ? Number(row.ll) : 0);
         return rows.sort((a, b) => {
             let comparison = 0;
             if (sortKey === 'lemma') {
@@ -1115,7 +1118,7 @@ class RussianToolsSidePanel {
             } else if (sortKey === 'pos') {
                 comparison = (a.pos || '').localeCompare(b.pos || '');
             } else if (sortKey === 'll') {
-                comparison = Number(this.formatVocabularyLogLikelihood(a.ll)) - Number(this.formatVocabularyLogLikelihood(b.ll));
+                comparison = ll(a) - ll(b);
             } else {
                 comparison = (a[sortKey] || 0) - (b[sortKey] || 0);
             }
@@ -1133,7 +1136,7 @@ class RussianToolsSidePanel {
 
         tbody.innerHTML = '';
         const allRows = this.vocabularyState.rows;
-        this.vocabularyState.significanceElbow = this.assignVocabularyStars(allRows);
+        this.assignVocabularyStars(allRows);
 
         const visibleRows = this.vocabularyState.hideFunctionWords
             ? allRows.filter(row => this.isVocabularyContentWord(row))
@@ -1228,20 +1231,10 @@ class RussianToolsSidePanel {
             return;
         }
 
-        let response;
-        try {
-            response = await chrome.tabs.sendMessage(tabId, { action: 'get_reading_tutor_vocabulary' });
-        } catch (e) {
-            response = null;
-        }
-
+        let response = await this.quietSend(tabId, { action: 'get_reading_tutor_vocabulary' });
         if (!response || !response.success) {
             await new Promise(resolve => setTimeout(resolve, 200));
-            try {
-                response = await chrome.tabs.sendMessage(tabId, { action: 'get_reading_tutor_vocabulary' });
-            } catch (e) {
-                response = null;
-            }
+            response = await this.quietSend(tabId, { action: 'get_reading_tutor_vocabulary' });
         }
 
         if (!response || !response.success) {
@@ -1370,17 +1363,10 @@ class RussianToolsSidePanel {
         let minDistance = this.defaultMinDistance;
 
         try {
-            const stored = await new Promise((resolve) => {
-                chrome.storage.local.get([this.minDistanceKey], (res) => {
-                    resolve(res && res[this.minDistanceKey]);
-                });
-            });
-            const local = localStorage.getItem(this.minDistanceKey);
+            const stored = (await chrome.storage.local.get(this.minDistanceKey))[this.minDistanceKey];
             if (isSaved(stored)) minDistance = Number(stored);
-            else if (isSaved(local)) minDistance = Number(local);
         } catch (e) {
-            const local = localStorage.getItem(this.minDistanceKey);
-            if (isSaved(local)) minDistance = Number(local);
+            // Keep the default.
         }
 
         const bounded = Math.max(0, Math.min(10, Math.round(minDistance)));
@@ -1399,17 +1385,7 @@ class RussianToolsSidePanel {
     }
 
     async persistMinDistance(minDistance) {
-        try {
-            localStorage.setItem(this.minDistanceKey, String(minDistance));
-        } catch (e) {
-            // ignore storage issues
-        }
-
-        if (chrome && chrome.storage && chrome.storage.local) {
-            await new Promise((resolve) => {
-                chrome.storage.local.set({ [this.minDistanceKey]: minDistance }, resolve);
-            });
-        }
+        await chrome.storage.local.set({ [this.minDistanceKey]: minDistance });
     }
 
     toggleDensitySection(activityValue) {
@@ -1505,17 +1481,26 @@ class RussianToolsSidePanel {
         }
     }
 
-    async pushMinDistanceToContent(minDistance) {
+    /**
+     * Sends a message to a tab's content script and returns the reply. A missing
+     * receiver (content script not injected yet) is expected and ignored; any
+     * other error is logged. Returns undefined on error.
+     */
+    async quietSend(tabId, message) {
         try {
-            const targetTabId = await this.getTargetTabId();
-            if (targetTabId) {
-                await chrome.tabs.sendMessage(targetTabId, {
-                    action: 'set_token_selector_min_distance',
-                    value: minDistance
-                });
-            }
+            return await chrome.tabs.sendMessage(tabId, message);
         } catch (e) {
-            // If the content script is not ready, ignore.
+            if (!/Receiving end does not exist|Could not establish connection/.test(e?.message)) {
+                console.warn(`Message "${message.action}" to tab ${tabId} failed:`, e);
+            }
+            return undefined;
+        }
+    }
+
+    async pushMinDistanceToContent(minDistance) {
+        const targetTabId = await this.getTargetTabId();
+        if (targetTabId) {
+            await this.quietSend(targetTabId, { action: 'set_token_selector_min_distance', value: minDistance });
         }
     }
 
@@ -1526,16 +1511,9 @@ class RussianToolsSidePanel {
     }
 
     async pushSpanClickOverrideToContent(enabled, tabId = null) {
-        try {
-            const targetTabId = tabId || await this.getTargetTabId();
-            if (targetTabId) {
-                await chrome.tabs.sendMessage(targetTabId, {
-                    action: 'set_span_click_override',
-                    enabled: !!enabled
-                });
-            }
-        } catch (e) {
-            // Ignore if the content script is not ready.
+        const targetTabId = tabId || await this.getTargetTabId();
+        if (targetTabId) {
+            await this.quietSend(targetTabId, { action: 'set_span_click_override', enabled: !!enabled });
         }
     }
 
@@ -1578,10 +1556,7 @@ class RussianToolsSidePanel {
         if (stressSelect) stressSelect.value = this.readingTutorStressMode;
         const targetTabId = this.debugTabId || this.currentTabId;
         if (targetTabId) {
-            chrome.tabs.sendMessage(targetTabId, {
-                action: 'reading_tutor_set_stress',
-                mode: this.readingTutorStressMode
-            }).catch(() => {});
+            this.quietSend(targetTabId, { action: 'reading_tutor_set_stress', mode: this.readingTutorStressMode });
         }
         if (!this.isApplyingTabState) {
             this.saveTabState();
@@ -1625,10 +1600,8 @@ class RussianToolsSidePanel {
             this.updateSelectionUI();
             const clearTabId = this.debugTabId || this.currentTabId;
             if (clearTabId) {
-                chrome.tabs.sendMessage(clearTabId, { action: 'clear_selection' }).catch(() => {});
-                chrome.tabs.sendMessage(clearTabId, {
-                    action: 'set_selection_boundary_style'
-                }).catch(() => {});
+                this.quietSend(clearTabId, { action: 'clear_selection' });
+                this.quietSend(clearTabId, { action: 'set_selection_boundary_style' });
             }
         }
     }
@@ -1718,11 +1691,7 @@ class RussianToolsSidePanel {
 
         const targetTabId = await this.getTargetTabId();
         if (targetTabId) {
-            try {
-                await chrome.tabs.sendMessage(targetTabId, { action: 'abort' });
-            } catch (e) {
-                // ignore
-            }
+            await this.quietSend(targetTabId, { action: 'abort' });
         }
         if (!this.isApplyingTabState) {
             this.saveTabState();
@@ -1730,26 +1699,13 @@ class RussianToolsSidePanel {
     }
 
     async sendReadingTutorWatch(enabled, tabId = null) {
-        try {
-            const targetTabId = tabId || await this.getTargetTabId();
-            if (!targetTabId) return;
-            await chrome.tabs.sendMessage(targetTabId, {
-                action: 'reading_tutor_watch',
-                enabled: !!enabled
-            });
-        } catch (e) {
-            // ignore if content script not ready
-        }
+        const targetTabId = tabId || await this.getTargetTabId();
+        if (targetTabId) await this.quietSend(targetTabId, { action: 'reading_tutor_watch', enabled: !!enabled });
     }
 
     async ackReadingTutorRefresh(tabId = null) {
-        try {
-            const targetTabId = tabId || await this.getTargetTabId();
-            if (!targetTabId) return;
-            await chrome.tabs.sendMessage(targetTabId, { action: 'reading_tutor_ack_refresh' });
-        } catch (e) {
-            // ignore
-        }
+        const targetTabId = tabId || await this.getTargetTabId();
+        if (targetTabId) await this.quietSend(targetTabId, { action: 'reading_tutor_ack_refresh' });
     }
 
     async onDensityChange(value) {
@@ -1806,14 +1762,9 @@ class RussianToolsSidePanel {
         window.addEventListener('pagehide', () => { this.panelClosing = true; });
 
         this.setupEventListeners();
-        this.initializeActivitySelectors();
         this.registerDefaultTabStateHandlers();
         this.initFontSize();
         this.initDevMode();
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const debugTabIdParam = urlParams.get('debugTabId');
-        this.debugTabId = debugTabIdParam ? parseInt(debugTabIdParam) : null;
 
         await this.loadDensitySetting();
         // Hide density controls by default; they are only shown for MC/Cloze after selection.
@@ -1894,8 +1845,8 @@ class RussianToolsSidePanel {
         const token = ++this.tabSwitchToken;
         // Update modal state immediately to avoid lag during long-running work.
         this.applyCachedAccessState(activeInfo.tabId);
-        // Fire-and-forget: we don't await runExclusive here because tab activation
-        // events should not block the browser. State will be saved/loaded asynchronously.
+        // The onActivated listener does not await this method, so tab activation never
+        // blocks; runExclusive serializes the save/load with other locked operations.
         await this.runExclusive(async () => {
             if (this.currentTabId) {
                 await this.saveTabState(this.currentTabId);
@@ -1925,100 +1876,52 @@ class RussianToolsSidePanel {
      */
     async checkAccess(tabId) {
         if (!this.isActiveTab(tabId)) return;
+        const isChromeTab = async () => this.isChromeRestrictedUrl((await chrome.tabs.get(tabId))?.url);
         try {
-            const tab = await chrome.tabs.get(tabId);
-            if (this.isChromeRestrictedUrl(tab?.url)) {
-                this.tabAccessCache.set(tabId, 'chrome');
-                this.scheduleTabStateSave();
-                this.showChromeAccessModal();
-                if (this.currentTab === 'reading-tutor') {
-                    this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                    this.stopReadingTutorPolling();
-                }
+            if (await isChromeTab()) {
+                this.setAccess(tabId, 'chrome');
                 return;
             }
-
             // Try to ping the content script
             await chrome.tabs.sendMessage(tabId, { action: 'ping' });
             if (!this.isActiveTab(tabId)) return;
-            this.tabAccessCache.set(tabId, true);
-            this.scheduleTabStateSave();
+            this.setAccess(tabId, true);
+        } catch (error) {
+            // If ping failed, try to inject via background targeting this tab
+            let response;
+            try {
+                response = await chrome.runtime.sendMessage({ action: 'inject_content_script', tabId });
+            } catch (injectError) {
+                response = { success: false, error: injectError?.message };
+            }
+            if (!this.isActiveTab(tabId)) return;
+            if (response?.success) {
+                this.setAccess(tabId, true);
+                return;
+            }
+            const isChrome = String(response?.error).includes('chrome://') || await isChromeTab();
+            this.setAccess(tabId, isChrome ? 'chrome' : false);
+        }
+    }
+
+    /**
+     * Records a tab's access state (true, false, or 'chrome') and updates the UI.
+     */
+    setAccess(tabId, state) {
+        this.tabAccessCache.set(tabId, state);
+        this.scheduleTabStateSave();
+        if (state === true) {
             this.hideAccessModal();
             this.hideChromeAccessModal();
             this.checkPageStatus(tabId);
             this.pushSpanClickOverrideToContent(this.spanClickOverride, tabId);
-        } catch (error) {
-            // If ping failed, try to inject via background targeting this tab
-            try {
-                const response = await chrome.runtime.sendMessage({ action: 'inject_content_script', tabId });
-                if (!this.isActiveTab(tabId)) return;
-                if (response && response.success) {
-                    this.tabAccessCache.set(tabId, true);
-                    this.scheduleTabStateSave();
-                    this.hideAccessModal();
-                    this.hideChromeAccessModal();
-                    this.checkPageStatus(tabId);
-                    this.pushSpanClickOverrideToContent(this.spanClickOverride, tabId);
-                } else {
-                    if (response && typeof response.error === 'string' && response.error.includes('chrome://')) {
-                        this.tabAccessCache.set(tabId, 'chrome');
-                        this.scheduleTabStateSave();
-                        this.showChromeAccessModal();
-                        if (this.currentTab === 'reading-tutor') {
-                            this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                            this.stopReadingTutorPolling();
-                        }
-                        return;
-                    }
-
-                    const tab = await chrome.tabs.get(tabId);
-                    if (this.isChromeRestrictedUrl(tab?.url)) {
-                        this.tabAccessCache.set(tabId, 'chrome');
-                        this.scheduleTabStateSave();
-                        this.showChromeAccessModal();
-                        return;
-                    }
-
-                    this.tabAccessCache.set(tabId, false);
-                    this.scheduleTabStateSave();
-                    this.showAccessModal();
-                    if (this.currentTab === 'reading-tutor') {
-                        this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                        this.stopReadingTutorPolling();
-                    }
-                }
-            } catch (injectError) {
-                if (!this.isActiveTab(tabId)) return;
-                if (injectError && typeof injectError.message === 'string' && injectError.message.includes('chrome://')) {
-                    this.tabAccessCache.set(tabId, 'chrome');
-                    this.scheduleTabStateSave();
-                    this.showChromeAccessModal();
-                    if (this.currentTab === 'reading-tutor') {
-                        this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                        this.stopReadingTutorPolling();
-                    }
-                    return;
-                }
-                const tab = await chrome.tabs.get(tabId);
-                if (this.isChromeRestrictedUrl(tab?.url)) {
-                    this.tabAccessCache.set(tabId, 'chrome');
-                    this.scheduleTabStateSave();
-                    this.showChromeAccessModal();
-                    if (this.currentTab === 'reading-tutor') {
-                        this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                        this.stopReadingTutorPolling();
-                    }
-                    return;
-                }
-
-                this.tabAccessCache.set(tabId, false);
-                this.scheduleTabStateSave();
-                this.showAccessModal();
-                if (this.currentTab === 'reading-tutor') {
-                    this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
-                    this.stopReadingTutorPolling();
-                }
-            }
+            return;
+        }
+        if (state === 'chrome') this.showChromeAccessModal();
+        else this.showAccessModal();
+        if (this.currentTab === 'reading-tutor') {
+            this.clearReadingTutorSelectionState({ tabId, showInstructions: true });
+            this.stopReadingTutorPolling();
         }
     }
 
@@ -2081,7 +1984,7 @@ class RussianToolsSidePanel {
             const targetTabId = tabId || await this.getTargetTabId();
             if (!targetTabId) return;
             const response = await chrome.runtime.sendMessage({ action: 'get_status', tabId: targetTabId });
-            const isEnhanced = response && response.success && (response.isEnhanced || (response.data && response.data.isEnhanced));
+            const isEnhanced = response?.success && response.data?.isEnhanced;
             if (isEnhanced) {
                 this.setCompletedState();
             } else {
@@ -2173,21 +2076,6 @@ class RussianToolsSidePanel {
                 this.saveTabState();
             });
         });
-
-        // Auto-enhance checkbox (only if it exists)
-        const autoEnhanceCheckbox = document.getElementById('auto-enhance');
-        if (autoEnhanceCheckbox) {
-            autoEnhanceCheckbox.addEventListener('change', (e) => {
-                this.setAutoEnhance(e.target.checked);
-            });
-        }
-
-        const spanClickOverrideButton = document.getElementById('span-click-override-toggle');
-        if (spanClickOverrideButton) {
-            spanClickOverrideButton.addEventListener('click', () => {
-                this.applySpanClickOverrideState(!this.spanClickOverride);
-            });
-        }
 
         // Topic selection
         document.getElementById('topic-menu').addEventListener('change', (e) => {
@@ -2351,7 +2239,7 @@ class RussianToolsSidePanel {
                     this.updateSelectionUI();
                     const clearTabId = this.debugTabId || this.currentTabId;
                     if (clearTabId) {
-                        chrome.tabs.sendMessage(clearTabId, { action: 'clear_selection' }).catch(() => {});
+                        this.quietSend(clearTabId, { action: 'clear_selection' });
                     }
                     await commonSetup();
                     await this.activateReadingTutor({ force: true });
@@ -2465,90 +2353,90 @@ class RussianToolsSidePanel {
                 activity: document.getElementById('activity-menu').value,
             };
 
-        const shouldSkip = !selectionOnly && await this.shouldSkipEnhancement({
-            tabId: targetTabId,
-            selections,
-            lastEnhancement: this.lastEnhancement
-        });
-        try {
-            if (shouldSkip) {
-                this.setCompletedState();
-                return;
-            }
-
-            // Always restore first
-            await chrome.runtime.sendMessage({ action: 'restore', tabId: targetTabId });
-
-            // Store selections
-            await this.saveTabState();
-
-            // Send message through background script
-            const response = await chrome.runtime.sendMessage({
-                action: 'enhance',
-                selections: selections,
-                selectionOnly: selectionOnly,
-                tabId: targetTabId
+            const shouldSkip = !selectionOnly && await this.shouldSkipEnhancement({
+                tabId: targetTabId,
+                selections,
+                lastEnhancement: this.lastEnhancement
             });
-
-            if (!response.success) {
-                throw new Error(response.error || 'Enhancement failed');
-            }
-
-            // Enhancement completed successfully
-            const currentHash = selectionOnly ? null : await this.fetchTextHash(targetTabId);
-            this.lastEnhancement = {
-                selections: selections,
-                selectionOnly: selectionOnly,
-                textHash: currentHash
-            };
-            this.setCompletedState();
-            this.saveTabState();
-
-        } catch (error) {
-            let errorMessage = (error && error.message) ? error.message : String(error);
-
-            if (errorMessage.includes("Extension manifest must request permission")) {
-                // Try to request permission dynamically
-                try {
-                    // Prefer the debug tab we were asked to enhance; fall back to the active tab.
-                    if (targetTabId) {
-                        const targetTab = await chrome.tabs.get(targetTabId);
-                        if (targetTab?.url) {
-                            const url = new URL(targetTab.url);
-                            const origin = `${url.origin}/*`;
-
-                            const granted = await chrome.permissions.request({ origins: [origin] });
-
-                            if (granted) {
-                                // Retry enhancement with the new permission (after the lock is released).
-                                retryAfterPermission = true;
-                                return;
-                            }
-                        }
-                    }
-                } catch (permError) {
-                    console.error("Permission request failed:", permError);
+            try {
+                if (shouldSkip) {
+                    this.setCompletedState();
+                    return;
                 }
 
-                errorMessage = "Please click the extension icon in the toolbar to re-activate the extension for this page.";
-            }
+                // Always restore first
+                await chrome.runtime.sendMessage({ action: 'restore', tabId: targetTabId });
 
-            // Check if this is a language processing error and show a friendly message
-            const friendlyMessage = this.getLanguageProcessingErrorMessage(errorMessage);
-            if (friendlyMessage) {
-                alert(friendlyMessage);
-            } else {
-                alert(`Cannot enhance this page.
+                // Store selections
+                await this.saveTabState();
+
+                // Send message through background script
+                const response = await chrome.runtime.sendMessage({
+                    action: 'enhance',
+                    selections: selections,
+                    selectionOnly: selectionOnly,
+                    tabId: targetTabId
+                });
+
+                if (!response.success) {
+                    throw new Error(response.error || 'Enhancement failed');
+                }
+
+                // Enhancement completed successfully
+                const currentHash = selectionOnly ? null : await this.fetchTextHash(targetTabId);
+                this.lastEnhancement = {
+                    selections: selections,
+                    selectionOnly: selectionOnly,
+                    textHash: currentHash
+                };
+                this.setCompletedState();
+                this.saveTabState();
+
+            } catch (error) {
+                let errorMessage = (error && error.message) ? error.message : String(error);
+
+                if (errorMessage.includes("Extension manifest must request permission")) {
+                    // Try to request permission dynamically
+                    try {
+                        // Prefer the debug tab we were asked to enhance; fall back to the active tab.
+                        if (targetTabId) {
+                            const targetTab = await chrome.tabs.get(targetTabId);
+                            if (targetTab?.url) {
+                                const url = new URL(targetTab.url);
+                                const origin = `${url.origin}/*`;
+
+                                const granted = await chrome.permissions.request({ origins: [origin] });
+
+                                if (granted) {
+                                    // Retry enhancement with the new permission (after the lock is released).
+                                    retryAfterPermission = true;
+                                    return;
+                                }
+                            }
+                        }
+                    } catch (permError) {
+                        console.error("Permission request failed:", permError);
+                    }
+
+                    errorMessage = "Please click the extension icon in the toolbar to re-activate the extension for this page.";
+                }
+
+                // Check if this is a language processing error and show a friendly message
+                const friendlyMessage = this.getLanguageProcessingErrorMessage(errorMessage);
+                if (friendlyMessage) {
+                    alert(friendlyMessage);
+                } else {
+                    alert(`Cannot enhance this page.
 
 ${errorMessage}`);
+                }
+                this.setInitialState();
+            } finally {
+                this.isProcessing = false;
+                this.processingContext = null;
+                // Ensure loading is hidden if it wasn't handled by state changes
+                document.getElementById('loading').style.display = 'none';
             }
-            this.setInitialState();
-        } finally {
-            this.isProcessing = false;
-            this.processingContext = null;
-            // Ensure loading is hidden if it wasn't handled by state changes
-            document.getElementById('loading').style.display = 'none';
-        }
         });
         if (retryAfterPermission) await this.enhancePage();
     }
@@ -2615,7 +2503,7 @@ ${errorMessage}`);
         try {
             if (!tabId) return null;
             const response = await chrome.runtime.sendMessage({ action: 'get_text_hash', tabId });
-            if (response && response.success) return response.data?.hash || response.hash || null;
+            if (response?.success) return response.data?.hash || null;
         } catch (e) {
             // ignore
         }
@@ -2631,7 +2519,7 @@ ${errorMessage}`);
         let isEnhanced = false;
         try {
             const response = await chrome.runtime.sendMessage({ action: 'get_status', tabId });
-            isEnhanced = !!(response && response.success && (response.isEnhanced || (response.data && response.data.isEnhanced)));
+            isEnhanced = !!(response?.success && response.data?.isEnhanced);
         } catch (e) {
             return false;
         }
@@ -2785,7 +2673,7 @@ ${errorMessage}`);
 
             if (tabId) {
                 // Clear Translations selection
-                chrome.tabs.sendMessage(tabId, { action: 'clear_reading_tutor_selection' }).catch(() => {});
+                this.quietSend(tabId, { action: 'clear_reading_tutor_selection' });
                 // Apply Grammar Highlighter styles
                 this.updateGrammarHighlighterHighlighting();
             }
@@ -2797,10 +2685,7 @@ ${errorMessage}`);
                 if (canRestoreSelection || (hasStoredSelection && !hashMismatch && readingTutorCount > 0)) {
                     // Restore Translations selection
                     if (this.lastReadingTutorSelectionIndex !== undefined && this.lastReadingTutorSelectionIndex !== null) {
-                        chrome.tabs.sendMessage(tabId, {
-                            action: 'restore_reading_tutor_selection',
-                            index: this.lastReadingTutorSelectionIndex
-                        }).catch(() => {});
+                        this.quietSend(tabId, { action: 'restore_reading_tutor_selection', index: this.lastReadingTutorSelectionIndex });
                     }
 
                     // Restore side panel content
@@ -3114,19 +2999,15 @@ ${errorMessage}`);
             if (selectionOnly) {
                 const saveTabId = this.debugTabId || this.currentTabId;
                 if (saveTabId) {
-                    try {
-                        const selResp = await chrome.tabs.sendMessage(saveTabId, { action: 'get_selection_text' });
-                        if (selResp?.text?.trim()) savedSelectionText = selResp.text.trim();
-                    } catch (e) {}
+                    const selResp = await this.quietSend(saveTabId, { action: 'get_selection_text' });
+                    if (selResp?.text?.trim()) savedSelectionText = selResp.text.trim();
                 }
             }
             await this.restorePage();
             if (savedSelectionText) {
                 const restoreTabId = this.debugTabId || this.currentTabId;
                 if (restoreTabId) {
-                    try {
-                        await chrome.tabs.sendMessage(restoreTabId, { action: 'select_text', text: savedSelectionText });
-                    } catch (e) {}
+                    await this.quietSend(restoreTabId, { action: 'select_text', text: savedSelectionText });
                 }
             }
         }
@@ -3164,7 +3045,7 @@ ${errorMessage}`);
                 throw new Error(response.error);
             }
 
-            const batching = response.batching || response.data?.batching;
+            const batching = response.data?.batching;
             if (batching) {
                 keepProcessingForBatches = true;
                 this.readingTutorBatchInProgress = true;
@@ -3243,7 +3124,7 @@ ${errorMessage}`);
                     action: 'get_reading_tutor_status',
                     tabId: tabId
                 });
-                const count = response?.data?.count ?? response?.count ?? 0;
+                const count = response?.data?.count ?? 0;
                 if (response && response.success && count > 0) {
                     return true;
                 }
@@ -3264,7 +3145,7 @@ ${errorMessage}`);
                 tabId: targetTabId
             });
             if (response && response.success) {
-                const hash = response.data?.hash || response.hash || null;
+                const hash = response.data?.hash || null;
                 if (hash) return hash;
             }
         } catch (e) {
@@ -3280,23 +3161,8 @@ ${errorMessage}`);
         }
     }
 
-    startReadingTutorPolling() {
-        this.sendReadingTutorWatch(true);
-    }
-
     stopReadingTutorPolling() {
         this.sendReadingTutorWatch(false);
-    }
-
-    setAutoEnhance(enabled) {
-        try {
-            chrome.storage.local.set({ enabled: enabled });
-            if (enabled) {
-                this.enhancePage();
-            }
-        } catch (error) {
-            console.error('Error setting auto-enhance:', error);
-        }
     }
 
     onTopicChange(topic) {
@@ -3525,17 +3391,10 @@ ${errorMessage}`);
         const filterMenu = document.getElementById('filter-menu');
         const activityMenu = document.getElementById('activity-menu');
 
-        const filterSelected = filterMenu.style.display === 'none' || filterMenu.value !== 'unselected';
+        const filterSelected = filterMenu.value !== 'unselected';
         const activitySelected = activityMenu.value !== 'unselected';
 
         enhanceButton.disabled = !(filterSelected && activitySelected);
-    }
-
-    initializeActivitySelectors() {
-        const activityMenu = document.getElementById('activity-menu');
-        Array.from(activityMenu.options).forEach(option => {
-            this.activitySelectors[option.value] = option;
-        });
     }
 
     async saveTabState(tabId = null) {
@@ -3545,8 +3404,7 @@ ${errorMessage}`);
             if (!targetTabId) return;
             const state = await this.captureTabState();
 
-            const storage = chrome.storage.session || chrome.storage.local;
-            await storage.set({ [`tabState_${targetTabId}`]: state });
+                        await chrome.storage.session.set({ [`tabState_${targetTabId}`]: state });
 
             if (state.selections) {
                 await chrome.storage.local.set(state.selections);
@@ -3558,9 +3416,8 @@ ${errorMessage}`);
 
     async loadTabState(tabId) {
         try {
-            const storage = chrome.storage.session || chrome.storage.local;
-            const key = `tabState_${tabId}`;
-            const result = await storage.get(key);
+                        const key = `tabState_${tabId}`;
+            const result = await chrome.storage.session.get(key);
 
             if (result[key]) {
                 const stored = result[key];
@@ -3616,7 +3473,7 @@ ${errorMessage}`);
     async loadStoredSettings() {
         try {
             const items = await new Promise((resolve, reject) => {
-                chrome.storage.local.get(['enabled', 'language', 'topic', 'filter', 'activity'], (result) => {
+                chrome.storage.local.get(['topic', 'filter', 'activity'], (result) => {
                     if (chrome.runtime.lastError) {
                         reject(chrome.runtime.lastError);
                         return;
@@ -3624,11 +3481,6 @@ ${errorMessage}`);
                     resolve(result || {});
                 });
             });
-
-            const autoEnhanceCheckbox = document.getElementById('auto-enhance');
-            if (items.enabled && autoEnhanceCheckbox) {
-                autoEnhanceCheckbox.checked = items.enabled;
-            }
 
             // Apply global settings as default
             this.applySelections(items.topic, items.filter, items.activity);
@@ -3652,7 +3504,7 @@ ${errorMessage}`);
         }
 
         if (tabId) {
-            chrome.tabs.sendMessage(tabId, { action: 'clear_reading_tutor_selection' }).catch(() => {});
+            this.quietSend(tabId, { action: 'clear_reading_tutor_selection' });
         }
 
         if (!this.isApplyingTabState) {
@@ -3851,13 +3703,8 @@ ${errorMessage}`);
                 } else {
                     this.clearAnalysisWarning();
                 }
-                if (analysisResponse.data && Array.isArray(analysisResponse.data.disambigArray) && analysisResponse.data.disambigArray.length > 0) {
-                    cohorts = analysisResponse.data.disambigArray;
-                } else if (analysisResponse.data && Array.isArray(analysisResponse.data.ambigArray) && analysisResponse.data.ambigArray.length > 0) {
-                    cohorts = analysisResponse.data.ambigArray;
-                } else {
-                    cohorts = analysisResponse.data;
-                }
+                const { disambigArray, ambigArray } = analysisResponse.data || {};
+                cohorts = (disambigArray?.length ? disambigArray : ambigArray) || [];
             }
 
             if (Array.isArray(cohorts)) {
@@ -4027,85 +3874,43 @@ ${errorMessage}`);
                     lemmaSpan.textContent = labelText;
                     lemmaHeader.appendChild(lemmaSpan);
 
-                    // Add translation if available
-                    if (this.translations) {
-                        // Normalize lemma for lookup: remove digits, stress marks, and lowercase
-                        const cleanLemma = lemma.replace(/\d+/g, '').replace(/\u0301/g, '').toLowerCase();
-                        const translationData = this.translations[cleanLemma];
+                    // Add translation if available. Many common words (incl. some
+                    // adverbs like "уже") are stored under 'other'.
+                    const targetPos = { N: 'noun', V: 'verb', A: 'adjective', Adj: 'adjective', Adv: 'adverb' }[pos] || null;
+                    const translation = this.lookupTranslation(lemma, targetPos ? [targetPos, 'other'] : ['other']);
+                    if (translation?.html) {
+                        const transSpan = document.createElement('span');
+                        transSpan.style.marginLeft = '10px';
+                        transSpan.style.fontWeight = 'normal';
+                        transSpan.style.fontSize = '0.9em';
+                        transSpan.style.color = '#333';
 
-                        if (translationData) {
-                            let translationHtml = null;
-
-                            // Map POS
-                            let targetPos = null;
-                            if (pos === 'N') targetPos = 'noun';
-                            else if (pos === 'V') targetPos = 'verb';
-                            else if (pos === 'A' || pos === 'Adj') targetPos = 'adjective';
-                            else if (pos === 'Adv') targetPos = 'adverb';
-
-                            let selectedPosKey = null;
-
-                            if (targetPos && translationData[targetPos]) {
-                                translationHtml = translationData[targetPos];
-                                selectedPosKey = targetPos;
-                            } else if (translationData['other']) {
-                                // Many common words (incl. some adverbs like "уже") are stored under 'other'.
-                                translationHtml = translationData['other'];
-                                selectedPosKey = 'other';
-                            } else {
-                                // Fallback to any available POS entry.
-                                const preferredOrder = ['noun', 'verb', 'adjective', 'adverb', 'expression', 'other'];
-                                for (const key of preferredOrder) {
-                                    if (translationData[key]) {
-                                        translationHtml = translationData[key];
-                                        selectedPosKey = key;
-                                        break;
-                                    }
-                                }
-                                if (!translationHtml) {
-                                    const first = Object.values(translationData)[0];
-                                    if (typeof first === 'string') {
-                                        translationHtml = first;
-                                        selectedPosKey = Object.keys(translationData)[0] || null;
-                                    }
-                                }
-                            }
-
-                            if (translationHtml) {
-                                const transSpan = document.createElement('span');
-                                transSpan.style.marginLeft = '10px';
-                                transSpan.style.fontWeight = 'normal';
-                                transSpan.style.fontSize = '0.9em';
-                                transSpan.style.color = '#333';
-
-                                const posMismatch = !!(targetPos && selectedPosKey && selectedPosKey !== targetPos);
-                                if (posMismatch) {
-                                    const prefix = document.createElement('span');
-                                    prefix.textContent = 'Translation uncertain: ';
-                                    prefix.style.fontStyle = 'italic';
-                                    prefix.style.color = '#666';
-                                    transSpan.appendChild(prefix);
-                                }
-
-                                const translationContent = document.createElement('span');
-                                translationContent.innerHTML = translationHtml;
-                                transSpan.appendChild(translationContent);
-
-                                // Add event listeners for audio buttons
-                                const audioBtns = transSpan.querySelectorAll('.rltk-audio-btn');
-                                audioBtns.forEach(btn => {
-                                    btn.addEventListener('click', (e) => {
-                                        e.stopPropagation();
-                                        const audioUrl = btn.getAttribute('data-audio-url');
-                                        if (audioUrl) {
-                                            new Audio(audioUrl).play();
-                                        }
-                                    });
-                                });
-
-                                lemmaHeader.appendChild(transSpan);
-                            }
+                        const posMismatch = !!(targetPos && translation.pos !== targetPos);
+                        if (posMismatch) {
+                            const prefix = document.createElement('span');
+                            prefix.textContent = 'Translation uncertain: ';
+                            prefix.style.fontStyle = 'italic';
+                            prefix.style.color = '#666';
+                            transSpan.appendChild(prefix);
                         }
+
+                        const translationContent = document.createElement('span');
+                        translationContent.innerHTML = translation.html;
+                        transSpan.appendChild(translationContent);
+
+                        // Add event listeners for audio buttons
+                        const audioBtns = transSpan.querySelectorAll('.rltk-audio-btn');
+                        audioBtns.forEach(btn => {
+                            btn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                const audioUrl = btn.getAttribute('data-audio-url');
+                                if (audioUrl) {
+                                    new Audio(audioUrl).play();
+                                }
+                            });
+                        });
+
+                        lemmaHeader.appendChild(transSpan);
                     }
 
                     lemmaHeader.style.color = '#2c5aa0';
@@ -4504,25 +4309,48 @@ ${errorMessage}`);
             Gen: 'resources/snippets/genitive-case.html',
             Prep: 'resources/snippets/prepositional-case.html',
             Dat: 'resources/snippets/dative-case.html',
-            Ins: 'resources/snippets/instrumental-case.html',
             Inst: 'resources/snippets/instrumental-case.html',
             Short: 'resources/snippets/short-adjective-form.html'
         };
-        const caseLabelCache = new Map();
-        const buildCaseLabelHtml = (caseTag, labelText) => {
-            const cacheKey = `${caseTag}|${labelText}`;
-            if (caseLabelCache.has(cacheKey)) return caseLabelCache.get(cacheKey);
-
-            const snippet = caseTooltipByTag[caseTag];
-            if (!snippet) {
-                caseLabelCache.set(cacheKey, labelText);
-                return labelText;
-            }
-
+        // Row label for a case tag (Ins -> Inst, Loc -> Prep), with its tooltip.
+        const caseLabelHtml = (tag) => {
+            const label = { Ins: 'Inst', Loc: 'Prep' }[tag] || tag;
+            const snippet = caseTooltipByTag[label];
+            if (!snippet) return label;
             const url = chrome.runtime.getURL(`rltk/${snippet}`);
-            const html = `<span class="case-tooltip" data-case-snippet="${url}">${labelText}</span>`;
-            caseLabelCache.set(cacheKey, html);
-            return html;
+            return `<span class="case-tooltip" data-case-snippet="${url}">${label}</span>`;
+        };
+        // Two variant forms (e.g. inanimate / animate accusative) share a cell.
+        const joinForms = (forms) => (forms.length === 2 && forms[0] !== forms[1] ? `${forms[0]} / ${forms[1]}` : forms[0]);
+        const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
+        // Rows of a Masc/Neut/Fem/Plural case table (adjectives, adjectival numerals).
+        const adjectiveCaseRows = async (stem, accOptions) => {
+            let rows = '';
+            for (const c of cases) {
+                let forms;
+                if (c === 'Acc') {
+                    const inputs = [
+                        `${stem}+Msc+Inan+Sg+Acc`,
+                        `${stem}+Msc+Anim+Sg+Acc`,
+                        `${stem}+Neu+AnIn+Sg+Acc`,
+                        `${stem}+Fem+AnIn+Sg+Acc`,
+                        `${stem}+MFN+Inan+Pl+Acc`,
+                        `${stem}+MFN+Anim+Pl+Acc`
+                    ];
+                    const results = await Promise.all(inputs.map(input => generateForm(input, accOptions)));
+                    forms = [joinForms(results.slice(0, 2)), results[2], results[3], joinForms(results.slice(4))];
+                } else {
+                    const inputs = [
+                        `${stem}+Msc+AnIn+Sg+${c}`,
+                        `${stem}+Neu+AnIn+Sg+${c}`,
+                        `${stem}+Fem+AnIn+Sg+${c}`,
+                        `${stem}+MFN+AnIn+Pl+${c}`
+                    ];
+                    forms = await Promise.all(inputs.map(input => generateForm(input)));
+                }
+                rows += `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
+            }
+            return rows;
         };
 
         const posTags = ['N', 'V', 'A', 'Adj', 'Pron', 'Num', 'Det'];
@@ -4636,16 +4464,7 @@ ${errorMessage}`);
             let failed = false;
             const suppressSurfaceVariant = options.suppressSurfaceVariant === true;
             const requireSurfaceMatch = options.requireSurfaceMatch === true;
-            const addTooltip = (html, tooltip) => {
-                if (!html) return html;
-                const titleMatch = html.match(/title="([^"]*)"/);
-                if (titleMatch) {
-                    const existing = titleMatch[1];
-                    const updated = existing.includes(tooltip) ? existing : `${existing}\n${tooltip}`;
-                    return html.replace(/title="[^"]*"/, `title="${updated}"`);
-                }
-                return `<span title="${tooltip}">${html}</span>`;
-            };
+            let unlikely = input.includes('+Fac');
             try {
                 const sendGenerateRequest = async (requestInput, useStress) => {
                     // Await the real response. The offscreen document handshakes
@@ -4710,9 +4529,8 @@ ${errorMessage}`);
                     }
 
                     if (response.success && response.data && response.data.length > 0) {
-                        form = improbableSucceeded
-                            ? `<span title="impossible or unlikely" style="text-decoration: line-through;">${response.data[0]}</span>`
-                            : response.data[0];
+                        form = response.data[0];
+                        unlikely = unlikely || improbableSucceeded;
                     } else {
                         const fallbackResponse = await sendGenerateRequest(input, false);
                         if (fallbackResponse.success && fallbackResponse.data && fallbackResponse.data.length > 0) {
@@ -4731,11 +4549,12 @@ ${errorMessage}`);
                 return `<span title="${input}">—</span>`;
             }
 
-            if (input.includes('+Fac') && !form.includes('impossible or unlikely')) {
-                form = `<span title="impossible or unlikely" style="text-decoration: line-through;">${form}</span>`;
+            // Every form's tooltip shows its generator input.
+            if (unlikely) {
+                form = `<span title="impossible or unlikely\n${input}" style="text-decoration: line-through;">${form}</span>`;
+            } else if (form) {
+                form = `<span title="${input}">${form}</span>`;
             }
-
-            form = addTooltip(form, input);
 
             // Strip HTML tags from form for comparison if it was wrapped
             const cleanForm = form.replace(/<[^>]*>/g, '');
@@ -4794,18 +4613,11 @@ ${errorMessage}`);
             if (!adjectivalBaseTags.includes('+A')) {
                 adjectivalBaseTags += '+A';
             }
-            const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
-
             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Singular</th><th>Plural</th></tr></thead><tbody>';
 
             for (const c of cases) {
                 const sgInput = `${lemma}${baseTags}+Sg+${c}`;
                 const plInput = `${lemma}${baseTags}+Pl+${c}`;
-
-                let label = c;
-                if (c === 'Ins') label = 'Inst';
-                if (c === 'Loc') label = 'Prep';
-                const labelHtml = buildCaseLabelHtml(label, label);
 
                 let [sgForm, plForm] = await Promise.all([generateForm(sgInput), generateForm(plInput)]);
 
@@ -4825,7 +4637,7 @@ ${errorMessage}`);
                     }
                 }
 
-                html += `<tr><td>${labelHtml}</td><td>${sgForm}</td><td>${plForm}</td></tr>`;
+                html += `<tr><td>${caseLabelHtml(c)}</td><td>${sgForm}</td><td>${plForm}</td></tr>`;
             }
             html += '</tbody></table>';
 
@@ -4835,49 +4647,9 @@ ${errorMessage}`);
             const baseTagsList = tags.filter(t => !varyTags.includes(t));
 
             const baseTags = baseTagsList.length > 0 ? '+' + baseTagsList.join('+') : '';
-            const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
-            // Short forms (Pred) usually only for Nom? Or separate category.
-            // Standard adjective table: Msc, Neu, Fem, Pl
 
             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th><th>Plural</th></tr></thead><tbody>';
-
-            for (const c of cases) {
-                let label = c;
-                if (c === 'Ins') label = 'Inst';
-                if (c === 'Loc') label = 'Prep';
-                const labelHtml = buildCaseLabelHtml(label, label);
-
-                let forms;
-                if (c === 'Acc') {
-                    // Generate Inan and Anim for Msc and Pl
-                    const inputs = [
-                        `${lemma}${baseTags}+Msc+Inan+Sg+Acc`,
-                        `${lemma}${baseTags}+Msc+Anim+Sg+Acc`,
-                        `${lemma}${baseTags}+Neu+AnIn+Sg+Acc`,
-                        `${lemma}${baseTags}+Fem+AnIn+Sg+Acc`,
-                        `${lemma}${baseTags}+MFN+Inan+Pl+Acc`,
-                        `${lemma}${baseTags}+MFN+Anim+Pl+Acc`
-                    ];
-                    const results = await Promise.all(inputs.map(input => generateForm(input, { suppressSurfaceVariant: true, requireSurfaceMatch: true })));
-
-                    const mscForm = (results[0] === results[1]) ? results[0] : `${results[0]} / ${results[1]}`;
-                    const neuForm = results[2];
-                    const femForm = results[3];
-                    const plForm = (results[4] === results[5]) ? results[4] : `${results[4]} / ${results[5]}`;
-
-                    forms = [mscForm, neuForm, femForm, plForm];
-                } else {
-                    const inputs = [
-                        `${lemma}${baseTags}+Msc+AnIn+Sg+${c}`,
-                        `${lemma}${baseTags}+Neu+AnIn+Sg+${c}`,
-                        `${lemma}${baseTags}+Fem+AnIn+Sg+${c}`,
-                        `${lemma}${baseTags}+MFN+AnIn+Pl+${c}`
-                    ];
-                    forms = await Promise.all(inputs.map(generateForm));
-                }
-
-                html += `<tr><td>${labelHtml}</td><td>${forms[0]}</td><td>${forms[1]}</td><td>${forms[2]}</td><td>${forms[3]}</td></tr>`;
-            }
+            html += await adjectiveCaseRows(`${lemma}${baseTags}`, { suppressSurfaceVariant: true, requireSurfaceMatch: true });
 
             // Short forms (Pred)
             if (pos !== 'Det') {
@@ -4887,10 +4659,9 @@ ${errorMessage}`);
                     `${lemma}${baseTags}+Fem+Sg+Pred`,
                     `${lemma}${baseTags}+MFN+Pl+Pred`
                 ];
-                const shortForms = await Promise.all(shortInputs.map(generateForm));
+                const shortForms = await Promise.all(shortInputs.map(input => generateForm(input)));
                 if (shortForms.some(f => !f.includes('—'))) {
-                    const shortLabelHtml = buildCaseLabelHtml('Short', 'Short');
-                    html += `<tr><td>${shortLabelHtml}</td><td>${shortForms[0]}</td><td>${shortForms[1]}</td><td>${shortForms[2]}</td><td>${shortForms[3]}</td></tr>`;
+                    html += `<tr><td>${caseLabelHtml('Short')}</td><td>${shortForms[0]}</td><td>${shortForms[1]}</td><td>${shortForms[2]}</td><td>${shortForms[3]}</td></tr>`;
                 }
             }
 
@@ -4913,7 +4684,6 @@ ${errorMessage}`);
             const paucalLemmas = new Set(['оба', 'обе']);
             const isOrdinal = tags.includes('Ord');
 
-            const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
             const varyTags = ['Msc', 'Fem', 'Neu', 'MFN', 'Anim', 'Inan', 'AnIn', 'Sg', 'Pl',
                               'Nom', 'Gen', 'Dat', 'Acc', 'Ins', 'Loc', 'Voc', 'Par', 'Loc2',
                               'Pred', 'Short', 'Cmp', 'Cmpar', 'Sup', 'Leng', 'Fac'];
@@ -4924,129 +4694,34 @@ ${errorMessage}`);
 
             if (adjectivalLemmas.has(normalizedLemma) || isOrdinal) {
                 html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th><th>Plural</th></tr></thead><tbody>';
-
-                for (const c of cases) {
-                    let label = c;
-                    if (c === 'Ins') label = 'Inst';
-                    if (c === 'Loc') label = 'Prep';
-                    const labelHtml = buildCaseLabelHtml(label, label);
-
-                    let forms;
+                html += await adjectiveCaseRows(`${lemmaBase}${baseTags}`, { suppressSurfaceVariant: true });
+                html += '</tbody></table>';
+            } else if (twoLemmas.has(normalizedLemma) || paucalLemmas.has(normalizedLemma)) {
+                // два/две use one MFN form outside Nom/Acc, and Fac for the animate feminine Acc.
+                const isTwo = twoLemmas.has(normalizedLemma);
+                const stem = `${lemmaBase}${baseTags}`;
+                const genderInputs = (gender, c) => {
                     if (c === 'Acc') {
-                        const inputs = [
-                            `${lemmaBase}${baseTags}+Msc+Inan+Sg+Acc`,
-                            `${lemmaBase}${baseTags}+Msc+Anim+Sg+Acc`,
-                            `${lemmaBase}${baseTags}+Neu+AnIn+Sg+Acc`,
-                            `${lemmaBase}${baseTags}+Fem+AnIn+Sg+Acc`,
-                            `${lemmaBase}${baseTags}+MFN+Inan+Pl+Acc`,
-                            `${lemmaBase}${baseTags}+MFN+Anim+Pl+Acc`
-                        ];
-                        const results = await Promise.all(inputs.map(input => generateForm(input, { suppressSurfaceVariant: true })));
-
-                        const mscForm = (results[0] === results[1]) ? results[0] : `${results[0]} / ${results[1]}`;
-                        const neuForm = results[2];
-                        const femForm = results[3];
-                        const plForm = (results[4] === results[5]) ? results[4] : `${results[4]} / ${results[5]}`;
-
-                        forms = [mscForm, neuForm, femForm, plForm];
-                    } else {
-                        const femCaseTag = `${lemmaBase}${baseTags}+Fem+AnIn+Sg+${c}`;
-                        const inputs = [
-                            `${lemmaBase}${baseTags}+Msc+AnIn+Sg+${c}`,
-                            `${lemmaBase}${baseTags}+Neu+AnIn+Sg+${c}`,
-                            femCaseTag,
-                            `${lemmaBase}${baseTags}+MFN+AnIn+Pl+${c}`
-                        ];
-                        forms = await Promise.all(inputs.map(generateForm));
+                        return {
+                            Msc: [`${stem}+Msc+Inan+Acc`, `${stem}+Msc+Anim+Acc`],
+                            Neu: [`${stem}+Neu+AnIn+Acc`],
+                            Fem: isTwo
+                                ? [`${stem}+Fem+AnIn+Acc`, `${stem}+Fem+Anim+Acc+Fac`]
+                                : [`${stem}+Fem+Inan+Acc`, `${stem}+Fem+Anim+Acc`]
+                        }[gender];
                     }
+                    return [`${stem}+${isTwo && c !== 'Nom' ? 'MFN' : gender}+AnIn+${c}`];
+                };
 
-                    html += `<tr><td>${labelHtml}</td><td>${forms[0]}</td><td>${forms[1]}</td><td>${forms[2]}</td><td>${forms[3]}</td></tr>`;
-                }
-
-                html += '</tbody></table>';
-            } else if (twoLemmas.has(normalizedLemma)) {
                 html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th></tr></thead><tbody>';
-
                 for (const c of cases) {
-                    let label = c;
-                    if (c === 'Ins') label = 'Inst';
-                    if (c === 'Loc') label = 'Prep';
-                    const labelHtml = buildCaseLabelHtml(label, label);
-
-                    const mscInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Msc+Inan+Acc`, `${lemmaBase}${baseTags}+Msc+Anim+Acc`]
-                        : c === 'Nom'
-                            ? [`${lemmaBase}${baseTags}+Msc+AnIn+Nom`]
-                            : [`${lemmaBase}${baseTags}+MFN+AnIn+${c}`];
-                    const neuInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Neu+AnIn+Acc`]
-                        : c === 'Nom'
-                            ? [`${lemmaBase}${baseTags}+Neu+AnIn+Nom`]
-                            : [`${lemmaBase}${baseTags}+MFN+AnIn+${c}`];
-                    const femInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Fem+AnIn+Acc`, `${lemmaBase}${baseTags}+Fem+Anim+Acc+Fac`]
-                        : c === 'Nom'
-                            ? [`${lemmaBase}${baseTags}+Fem+AnIn+Nom`]
-                            : [`${lemmaBase}${baseTags}+MFN+AnIn+${c}`];
-
-                    const [mscResults, neuResults, femResults] = await Promise.all([
-                        Promise.all(mscInputs.map(input => generateForm(input, { suppressSurfaceVariant: mscInputs.length > 1, requireSurfaceMatch: mscInputs.length > 1 }))),
-                        Promise.all(neuInputs.map(input => generateForm(input, { suppressSurfaceVariant: neuInputs.length > 1, requireSurfaceMatch: neuInputs.length > 1 }))),
-                        Promise.all(femInputs.map(input => generateForm(input, { suppressSurfaceVariant: femInputs.length > 1, requireSurfaceMatch: femInputs.length > 1 })))
-                    ]);
-
-                    const mscForm = mscResults.length === 2 && mscResults[0] !== mscResults[1]
-                        ? `${mscResults[0]} / ${mscResults[1]}`
-                        : mscResults[0];
-                    const neuForm = neuResults.length === 2 && neuResults[0] !== neuResults[1]
-                        ? `${neuResults[0]} / ${neuResults[1]}`
-                        : neuResults[0];
-                    const femForm = femResults.length === 2 && femResults[0] !== femResults[1]
-                        ? `${femResults[0]} / ${femResults[1]}`
-                        : femResults[0];
-
-                    html += `<tr><td>${labelHtml}</td><td>${mscForm}</td><td>${neuForm}</td><td>${femForm}</td></tr>`;
+                    const forms = await Promise.all(['Msc', 'Neu', 'Fem'].map(async (gender) => {
+                        const inputs = genderInputs(gender, c);
+                        const options = { suppressSurfaceVariant: inputs.length > 1, requireSurfaceMatch: inputs.length > 1 };
+                        return joinForms(await Promise.all(inputs.map(input => generateForm(input, options))));
+                    }));
+                    html += `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
                 }
-
-                html += '</tbody></table>';
-            } else if (paucalLemmas.has(normalizedLemma)) {
-                html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th></tr></thead><tbody>';
-
-                for (const c of cases) {
-                    let label = c;
-                    if (c === 'Ins') label = 'Inst';
-                    if (c === 'Loc') label = 'Prep';
-                    const labelHtml = buildCaseLabelHtml(label, label);
-
-                    const mscInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Msc+Inan+Acc`, `${lemmaBase}${baseTags}+Msc+Anim+Acc`]
-                        : [`${lemmaBase}${baseTags}+Msc+AnIn+${c}`];
-                    const neuInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Neu+AnIn+Acc`]
-                        : [`${lemmaBase}${baseTags}+Neu+AnIn+${c}`];
-                    const femInputs = c === 'Acc'
-                        ? [`${lemmaBase}${baseTags}+Fem+Inan+Acc`, `${lemmaBase}${baseTags}+Fem+Anim+Acc`]
-                        : [`${lemmaBase}${baseTags}+Fem+AnIn+${c}`];
-
-                    const [mscResults, neuResults, femResults] = await Promise.all([
-                        Promise.all(mscInputs.map(input => generateForm(input, { suppressSurfaceVariant: mscInputs.length > 1, requireSurfaceMatch: mscInputs.length > 1 }))),
-                        Promise.all(neuInputs.map(input => generateForm(input, { suppressSurfaceVariant: neuInputs.length > 1, requireSurfaceMatch: neuInputs.length > 1 }))),
-                        Promise.all(femInputs.map(input => generateForm(input, { suppressSurfaceVariant: femInputs.length > 1, requireSurfaceMatch: femInputs.length > 1 })))
-                    ]);
-
-                    const mscForm = mscResults.length === 2 && mscResults[0] !== mscResults[1]
-                        ? `${mscResults[0]} / ${mscResults[1]}`
-                        : mscResults[0];
-                    const neuForm = neuResults.length === 2 && neuResults[0] !== neuResults[1]
-                        ? `${neuResults[0]} / ${neuResults[1]}`
-                        : neuResults[0];
-                    const femForm = femResults.length === 2 && femResults[0] !== femResults[1]
-                        ? `${femResults[0]} / ${femResults[1]}`
-                        : femResults[0];
-
-                    html += `<tr><td>${labelHtml}</td><td>${mscForm}</td><td>${neuForm}</td><td>${femForm}</td></tr>`;
-                }
-
                 html += '</tbody></table>';
             } else {
                 html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Form</th></tr></thead><tbody>';
@@ -5057,14 +4732,9 @@ ${errorMessage}`);
                 const defaultAnimacyTag = hasAnimacyTag ? '' : '+AnIn';
 
                 for (const c of cases) {
-                    let label = c;
-                    if (c === 'Ins') label = 'Inst';
-                    if (c === 'Loc') label = 'Prep';
-                    const labelHtml = buildCaseLabelHtml(label, label);
-
                     const input = `${lemmaBase}${baseTags}${defaultGenderTag}${defaultAnimacyTag}+${c}`;
                     const form = await generateForm(input);
-                    html += `<tr><td>${labelHtml}</td><td>${form}</td></tr>`;
+                    html += `<tr><td>${caseLabelHtml(c)}</td><td>${form}</td></tr>`;
                 }
 
                 html += '</tbody></table>';
@@ -5169,50 +4839,14 @@ ${errorMessage}`);
             html += '</tbody></table>';
 
         } else if (pos === 'Pron') {
-             // Pronoun Paradigm (similar to Noun but maybe no Plural/Singular distinction for some)
-             // Personal pronouns: Я, Ты, etc. have fixed Number.
-             // But "весь", "тот" behave like Adjectives.
-             // Let's try Noun-like structure first.
-
-             const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
-             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Form</th></tr></thead><tbody>';
-
-             // We need to know if it has Gender/Number.
-             // If it's "я", "ты", it's just Case.
-             // If it's "он", it has Gender.
-             // If it's "мой", it's Adjectival.
-
-             // Simple fallback: Just generate for the tags we have + Case.
-             // We need to strip existing Case tag and add new one.
-             // And strip Number if we want to generate both?
-             // Pronouns are tricky. Let's just try to generate cases for the *current* number/gender.
-
-             // Construct base tags from current tags, excluding Case.
-             const baseTags = tags.filter(t => !['Nom', 'Gen', 'Dat', 'Acc', 'Ins', 'Loc', 'Voc'].includes(t));
-             const baseTagString = baseTags.join('+');
-
-             for (const c of cases) {
-                 const label = c === 'Ins' ? 'Inst' : c;
-                 const labelHtml = buildCaseLabelHtml(label, label);
-                 // Better: lemma + Pron + ...
-                 // Let's try to reconstruct standard order: Pron + Pers? + Gender? + Number + Case
-                 // Or just use the tags we have.
-
-                 // If we use the tags from analysis, they are in some order.
-                 // We just replace the case tag.
-
-                 // But we want to generate the full paradigm.
-                 // If lemma is "я", we want "меня", "мне"...
-                 // "я" tags: Pron, Pers, Sg1, Nom.
-                 // We want: Pron, Pers, Sg1, Gen...
-
-                 // Let's try to use the tags we have, remove Case, add new Case.
-                 const tagsWithoutCase = tags.filter(t => !['Nom', 'Gen', 'Dat', 'Acc', 'Ins', 'Loc', 'Voc'].includes(t));
-                 const input = `${lemma}+${tagsWithoutCase.join('+')}+${c}`;
-                 const form = await generateForm(input);
-                 html += `<tr><td>${labelHtml}</td><td>${form}</td></tr>`;
-             }
-             html += '</tbody></table>';
+            // Pronouns: regenerate each case for the reading's own tags (number, gender, ...).
+            const tagsWithoutCase = tags.filter(t => !['Nom', 'Gen', 'Dat', 'Acc', 'Ins', 'Loc', 'Voc'].includes(t));
+            html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Form</th></tr></thead><tbody>';
+            for (const c of cases) {
+                const form = await generateForm(`${lemma}+${tagsWithoutCase.join('+')}+${c}`);
+                html += `<tr><td>${caseLabelHtml(c)}</td><td>${form}</td></tr>`;
+            }
+            html += '</tbody></table>';
         } else {
             return { html: "Paradigm generation not implemented for " + pos, hasPassive: false, matchFound: false };
         }

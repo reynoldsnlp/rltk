@@ -88,6 +88,30 @@ test.describe('Span click override toggle', () => {
     expect(await page.evaluate(() => window.overlayClicks)).toBe(1);
   });
 
+  test('toggling the checkbox sends the override once per change', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'span-click-override.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
+
+    // Record each override message and whether the content script has answered it.
+    await sidePanelPage.evaluate(() => {
+      window.overrideSends = [];
+      const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+      chrome.tabs.sendMessage = (id, message, ...rest) => {
+        if (message?.action !== 'set_span_click_override') return send(id, message, ...rest);
+        const entry = { enabled: message.enabled, done: false };
+        window.overrideSends.push(entry);
+        return send(id, message, ...rest).finally(() => { entry.done = true; });
+      };
+    });
+
+    const sentEnabled = () => sidePanelPage.evaluate(() =>
+      window.overrideSends.every(e => e.done) && window.overrideSends.filter(e => e.enabled).length);
+    await sidePanelPage.locator('#span-click-override-toggle').check();
+    await expect.poll(sentEnabled).toBe(1);
+    await expect(page.locator('#overlay-link')).toHaveCSS('pointer-events', 'none');
+  });
+
   test('help button explains the override in a modal', async ({ page, browserContext, extensionId }, testInfo) => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);

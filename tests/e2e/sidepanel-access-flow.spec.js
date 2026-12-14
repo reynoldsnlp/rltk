@@ -76,11 +76,14 @@ test.describe('Sidepanel access and reset flow', () => {
         if (message && message.action === 'enhance') {
           return Promise.resolve({ success: true });
         }
+        // Background wraps content-script replies as { success, data }. The page
+        // has reading-tutor spans only once it has been enhanced.
         if (message && message.action === 'get_reading_tutor_status') {
-          return Promise.resolve({ success: true, count: readingTutorProcessedCount });
+          const enhanced = window.__runtimeMessages.some((m) => m && m.action === 'enhance');
+          return Promise.resolve({ success: true, data: { count: enhanced ? readingTutorProcessedCount : 0 } });
         }
         if (message && message.action === 'get_text_hash') {
-          return Promise.resolve({ success: true, hash: 'hash' });
+          return Promise.resolve({ success: true, data: { hash: 'hash' } });
         }
         return originalRuntimeSendMessage(message);
       };
@@ -196,6 +199,34 @@ test.describe('Sidepanel access and reset flow', () => {
 
     await expect(sidePanelPage.locator('#chrome-access-modal')).toBeVisible();
     await expect(sidePanelPage.locator('#access-modal')).toBeHidden();
+  });
+
+  test('a tab that became a chrome page after a failed injection also clears the reading tutor', async ({ browserContext, extensionId }) => {
+    const debugTabId = 6;
+    const sidePanelPage = await openSidepanelWithMocks(browserContext, extensionId, {
+      debugTabId,
+      tabUrl: 'https://example.com',
+      allowAccess: false
+    });
+    await expect(sidePanelPage.locator('#access-modal')).toBeVisible();
+
+    // The first URL check passes, the ping and the injection fail with a generic
+    // error, and by the second URL check the tab shows a chrome:// page.
+    await sidePanelPage.evaluate((tabId) => {
+      let urlChecks = 0;
+      chrome.tabs.get = () => Promise.resolve({ id: tabId, url: urlChecks++ ? 'chrome://newtab' : 'https://example.com' });
+      window.__tabMessages = [];
+      chrome.tabs.sendMessage = (id, message) => {
+        window.__tabMessages.push(message.action);
+        return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+      };
+      chrome.runtime.sendMessage = () => Promise.resolve({ success: false, error: 'Script injection failed' });
+      window.__dispatchRuntimeMessage({ action: 'access_granted', tabId });
+    }, debugTabId);
+
+    await expect(sidePanelPage.locator('#chrome-access-modal')).toBeVisible();
+    await expect(sidePanelPage.locator('#access-modal')).toBeHidden();
+    expect(await sidePanelPage.evaluate(() => window.__tabMessages)).toContain('clear_reading_tutor_selection');
   });
 
   test('chrome modal clears after navigation to regular URL', async ({ browserContext, extensionId }) => {
