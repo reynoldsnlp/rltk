@@ -12,7 +12,7 @@ if [ ! -d node_modules ] || [ ! -x node_modules/.bin/playwright ]; then
   fi
 fi
 
-if [ ! -d "${HOME}/.cache/ms-playwright" ]; then
+if [ ! -d "${PLAYWRIGHT_BROWSERS_PATH:-${HOME}/.cache/ms-playwright}" ]; then
   npx playwright install --with-deps chromium
 fi
 

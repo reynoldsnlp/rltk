@@ -58,6 +58,8 @@ pages). Five specs instead test the **companion website** (`docs/index.html` +
 
 These do **not** load the extension — they use the default `@playwright/test`
 `page`/`baseURL`, so they run headless and don't need the extension fixtures.
+The config gives that `page` the full Chromium build too (`channel: 'chromium'`):
+on Linux, Playwright's default headless shell crashes on a WASM memory trap.
 
 ### Packaging (`packaging.spec.js`)
 
@@ -198,6 +200,34 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### ✅ *"enhancing a tab that has closed ends quietly…"*: the access modal blocked Enhance (product bug)
+Failed on CI after 60 s. Not reproduced in the CI container: about 30 runs alone, the
+whole spec ×5 at 1 CPU, the target ×10 at 0.5 CPU, CI shard 1 at 2 CPUs, and the full
+suite. It failed once in a macOS full run (4 workers, a loaded machine): the
+click on Enhance timed out because `#access-modal` intercepted it. With
+`waitForReadingTutor: false` the test doesn't wait for the panel's first
+`checkAccess()`. If that check is still injecting when the tab closes, the injection
+fails and the panel asked for access to a tab that no longer exists. Fix:
+`checkAccess()` returns quietly when the tab is gone (unless the error names a
+`chrome://` page). The test now holds that injection in the service worker
+(`ensureContentScriptLoaded`) until the tab has closed. It waits for the panel's
+tab lookup plus one `setTimeout(0)`, then asserts no modal. Without the fix it fails
+every time on the modal assertion.
+
+### ✅ *"a CG3 memory trap does not corrupt later analyses"* hung on Linux CI: headless shell crashes on WASM traps
+On Linux it ran to the 240 s timeout (×3 attempts on CI); on macOS it passed in ~2 s.
+Instrumented in the CI container: CG3 traps on the same input after ~40 ms on both
+platforms (same models, heap still 21 MB, no recursion), but on Linux the renderer
+dies with SIGSEGV instead of throwing, and `page.evaluate` never settles on a
+crashed page. Not CG3: a 1-instruction module that loads from address `-16` also
+crashes it. ❌ `--js-flags=--no-wasm-trap-handler`, `--liftoff-only`, `--no-liftoff`,
+seccomp unconfined, and the host's older models all still crash. Only Playwright's
+`chromium-headless-shell` build is affected; the full Chromium build
+(`channel: 'chromium'`, already used for the extension) throws `RuntimeError`.
+Fix: the default project in `playwright.config.js` uses `channel: 'chromium'` too,
+so the website specs run on the same build as the extension. Not a product bug
+(Chrome is not the headless shell).
 
 ### ✅ Website shim lifecycle and packaging fixes (2026-12-14)
 New specs `website-shim`, `token-selector-storage`, `web-accessible-resources`,

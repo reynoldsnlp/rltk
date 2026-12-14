@@ -228,29 +228,70 @@ test.describe('Lifecycle races', () => {
     expect(savedKeys).toEqual(['tabState_101']);
   });
 
-  test('enhancing a tab that has closed ends quietly, without an alert', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('enhancing a tab that has closed ends quietly, without an alert or access modal', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
-    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
-    await sidePanelPage.click('.tab-button[data-tab="reading-activities"]');
-    await sidePanelPage.selectOption('#topic-menu', 'nouns');
-    await sidePanelPage.waitForFunction(() => document.querySelector('#activity-menu').options.length > 1);
-    await sidePanelPage.selectOption('#activity-menu', 'mc');
+    // Hold the side panel's first access check (its content script injection)
+    // until the tab has closed, as on a slow machine.
+    await serviceWorker.evaluate((id) => {
+      const original = ensureContentScriptLoaded;
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      self.__rltkTestInjectHeld = false;
+      self.__rltkTestRestore = () => {
+        release();
+        self.ensureContentScriptLoaded = original;
+      };
+      self.ensureContentScriptLoaded = async (tabId) => {
+        if (tabId === id && !self.__rltkTestInjectHeld) {
+          self.__rltkTestInjectHeld = true;
+          await gate;
+        }
+        return original(tabId);
+      };
+    }, tabId);
 
-    const dialogs = [];
-    const dialogShown = new Promise(resolve => sidePanelPage.on('dialog', (dialog) => {
-      dialogs.push(dialog.message());
-      dialog.dismiss().catch(() => {});
-      resolve();
-    }));
-    const quietEnd = sidePanelPage.waitForEvent('console', {
-      predicate: (message) => message.text().includes(`tab ${tabId} was closed`)
-    });
+    try {
+      const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+      await expect.poll(() => serviceWorker.evaluate(() => self.__rltkTestInjectHeld)).toBe(true);
+      await sidePanelPage.click('.tab-button[data-tab="reading-activities"]');
+      await sidePanelPage.selectOption('#topic-menu', 'nouns');
+      await sidePanelPage.waitForFunction(() => document.querySelector('#activity-menu').options.length > 1);
+      await sidePanelPage.selectOption('#activity-menu', 'mc');
 
-    await page.close();
-    await sidePanelPage.click('#enhance-button');
-    await Promise.race([dialogShown, quietEnd]);
+      const dialogs = [];
+      const dialogShown = new Promise(resolve => sidePanelPage.on('dialog', (dialog) => {
+        dialogs.push(dialog.message());
+        dialog.dismiss().catch(() => {});
+        resolve();
+      }));
+      const quietEnd = sidePanelPage.waitForEvent('console', {
+        predicate: (message) => message.text().includes(`tab ${tabId} was closed`)
+      });
 
-    expect(dialogs).toEqual([]);
-    await expect(sidePanelPage.locator('#enhance-button')).toHaveText('Enhance');
+      await page.close();
+      // The access check looks the tab up once its injection fails; resolve
+      // after that lookup (and not another caller's) and what the check does with it.
+      await sidePanelPage.evaluate((id) => {
+        const get = chrome.tabs.get.bind(chrome.tabs);
+        window.__rltkTabLookedUp = new Promise(resolve => {
+          chrome.tabs.get = (tabId) => {
+            const result = get(tabId);
+            if (tabId === id && new Error().stack.includes('checkAccess')) result.catch(() => {}).then(() => setTimeout(resolve, 0));
+            return result;
+          };
+        });
+      }, tabId);
+      await serviceWorker.evaluate(() => self.__rltkTestRestore());
+      await sidePanelPage.evaluate(() => window.__rltkTabLookedUp);
+      await expect(sidePanelPage.locator('#access-modal')).toBeHidden();
+
+      await sidePanelPage.click('#enhance-button');
+      await Promise.race([dialogShown, quietEnd]);
+
+      expect(dialogs).toEqual([]);
+      await expect(sidePanelPage.locator('#enhance-button')).toHaveText('Enhance');
+    } finally {
+      await serviceWorker.evaluate(() => self.__rltkTestRestore());
+    }
   });
 });

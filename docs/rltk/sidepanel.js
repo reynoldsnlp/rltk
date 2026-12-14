@@ -632,9 +632,9 @@ class RussianToolsSidePanel {
     async checkAccess(tabId) {
         if (!this.isActiveTab(tabId)) return;
         // The tab may have closed; chrome.tabs.get then rejects.
-        const isChromeTab = async () => this.isChromeRestrictedUrl((await chrome.tabs.get(tabId).catch(() => null))?.url);
+        const getTab = () => chrome.tabs.get(tabId).catch(() => null);
         try {
-            if (await isChromeTab()) {
+            if (this.isChromeRestrictedUrl((await getTab())?.url)) {
                 this.setAccess(tabId, 'chrome');
                 return;
             }
@@ -655,7 +655,10 @@ class RussianToolsSidePanel {
                 this.setAccess(tabId, true);
                 return;
             }
-            const isChrome = String(response?.error).includes('chrome://') || await isChromeTab();
+            const tab = await getTab();
+            const isChrome = String(response?.error).includes('chrome://') || this.isChromeRestrictedUrl(tab?.url);
+            // The tab closed during the check: there is no access to ask for.
+            if (!tab && !isChrome) return;
             this.setAccess(tabId, isChrome ? 'chrome' : false);
         }
     }

@@ -30,7 +30,10 @@ module.exports = defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      // The full Chromium build, like the extension tests (launch-context.js).
+      // On Linux the default headless shell crashes on a WASM "memory access
+      // out of bounds" instead of throwing, which offscreen-resources needs.
+      use: { ...devices['Desktop Chrome'], channel: 'chromium' },
     },
   ],
 });

@@ -1,0 +1,42 @@
+name: CI image
+
+# Builds the container image that Playwright Tests runs in (Node, Chromium, and
+# the language models) and pushes it to ghcr.io. Playwright Tests calls this only
+# when no image exists for the current tag (scripts/ci-image-tag.sh), i.e. when
+# the dependencies change. Run it manually to rebuild, e.g. to pick up new
+# upstream models.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Compute image name and Playwright version
+        id: meta
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-ci:$(scripts/ci-image-tag.sh)" >> "$GITHUB_OUTPUT"
+          echo "playwright=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: scripts
+          file: .github/ci/Dockerfile
+          build-args: PLAYWRIGHT_VERSION=${{ steps.meta.outputs.playwright }}
+          push: true
+          tags: ${{ steps.meta.outputs.image }}

@@ -5,47 +5,78 @@ on:
   pull_request:
 
 jobs:
-  test:
-    # Pinned: ubuntu-latest moved to 26.04, which the locked Playwright
-    # version can't install Chromium on.
+  # Finds the CI image for the current dependencies (scripts/ci-image-tag.sh)
+  # and whether it has been built yet.
+  image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+      exists: ${{ steps.check.outputs.exists }}
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v6
+      - id: tag
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-ci:$(scripts/ci-image-tag.sh)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
         with:
-          node-version: 22
-          cache: npm
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: check
+        run: |
+          if docker manifest inspect "${{ steps.tag.outputs.image }}" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Only runs when the dependencies changed (no image for the current tag).
+  # Pull requests from forks can't push packages: if one changes the
+  # dependencies, a maintainer must run the "CI image" workflow first.
+  build-image:
+    needs: image
+    if: needs.image.outputs.exists != 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci-image.yml
+
+  test:
+    needs: [image, build-image]
+    if: ${{ !cancelled() && (needs.image.outputs.exists == 'true' || needs.build-image.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # Chromium needs more shared memory than Docker's 64 MB default.
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v6
 
       - name: Install npm dependencies
-        run: npm ci
-
-      - name: List workspace files
+        # The checkout belongs to the runner user, not the container's root;
+        # packaging.spec.js runs git in it.
         run: |
-          echo "=== workspace files ==="
-          find src/ | sort
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          npm ci
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            pw-${{ runner.os }}-
+      - name: Copy models from the image
+        run: cp -a /opt/rltk/docs/rltk/resources/models/. docs/rltk/resources/models/
 
-      - name: Install Playwright browsers
-        # Extraction occasionally stalls after the download finishes. `timeout`
-        # kills a stuck attempt (non-zero exit) so the `||` retry actually fires;
-        # the cached download means the retry only has to re-extract. The
-        # step-level timeout is a backstop in case both attempts wedge.
-        timeout-minutes: 9
-        run: |
-          timeout 240 npx playwright install --with-deps chromium \
-            || timeout 240 npx playwright install --with-deps chromium
-
-      - name: Ensure models are present
-        run: ./scripts/preflight-offscreen-resources.sh
-
-      - name: Run tests (Chromium new headless mode)
-        run: ./scripts/run-playwright.sh
+      - name: Run tests (shard ${{ matrix.shard }}/3)
+        run: ./scripts/run-playwright.sh --shard=${{ matrix.shard }}/3
