@@ -201,6 +201,16 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ *"word analysis lemma groups add words to the export list"*: scroll only once there is something to scroll
+Failed once in a full run (2026-12-15) with `scrollTop` 0 in the sticky-navigation
+check. The test scrolled `.sidepanel-main` as soon as the lemma group appeared, but
+the verb's paradigm tables render after that, and until they do the panel is too
+short to scroll. Fix: scroll and measure in one `page.evaluate` inside an
+`expect.poll` until `scrollTop > 0`, then assert on that same snapshot. Note: the
+test can't make the panel shorter than 520 px to force scrolling, because below
+that the short-viewport media query makes the whole page scroll instead of
+`.sidepanel-main`.
+
 ### ✅ *"enhancing a tab that has closed ends quietly…"*: the access modal blocked Enhance (product bug)
 Failed on CI after 60 s. Not reproduced in the CI container: about 30 runs alone, the
 whole spec ×5 at 1 CPU, the target ×10 at 0.5 CPU, CI shard 1 at 2 CPUs, and the full

@@ -455,9 +455,7 @@ test.describe('Reading Tutor vocabulary', () => {
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
     await waitForReadingTutorSettled(page, sidePanelPage);
 
-    // The sub-tab bar stays in view on every sub-tab; the dev-only ambiguity toggle
-    // sits below the controls, not in them.
-    await expect(sidePanelPage.locator('.sub-tab-navigation')).toHaveCSS('position', 'sticky');
+    // The dev-only ambiguity toggle sits below the controls, not in them.
     await expect(sidePanelPage.locator('#reading-tutor-controls #highlight-ambiguity')).toHaveCount(0);
 
     await page.locator('.ʁ-reading-tutor', { hasText: 'живу' }).first().click();
@@ -466,6 +464,25 @@ test.describe('Reading Tutor vocabulary', () => {
     // The toggle sits just left of the lemma heading.
     const add = group.locator('.vocab-add-button:has(+ h4)');
     await expect(add).toHaveCount(1);
+
+    // Scrolled to the bottom, the tab bar stays at the top with the sub-tab bar just below it.
+    // The panel only scrolls once the verb's paradigm tables render, so scroll and measure
+    // in one snapshot, retried until it has scrolled.
+    await sidePanelPage.setViewportSize({ width: 420, height: 600 });
+    let navs;
+    await expect.poll(async () => {
+      navs = await sidePanelPage.evaluate(() => {
+        const main = document.querySelector('.sidepanel-main');
+        main.scrollTop = main.scrollHeight;
+        const tabs = document.querySelector('.tab-navigation').getBoundingClientRect();
+        const subTabs = document.querySelector('.sub-tab-navigation').getBoundingClientRect();
+        return { scrollTop: main.scrollTop, mainTop: main.getBoundingClientRect().top, tabsTop: tabs.top, tabsBottom: tabs.bottom, subTabsTop: subTabs.top };
+      });
+      return navs.scrollTop;
+    }, { timeout: 20000 }).toBeGreaterThan(0);
+    expect(navs.tabsTop).toBe(navs.mainTop);
+    expect(navs.subTabsTop).toBe(navs.tabsBottom);
+    await sidePanelPage.evaluate(() => { document.querySelector('.sidepanel-main').scrollTop = 0; });
     await expect(add).toHaveAttribute('title', 'Add "жить" to the export list');
 
     const exportButton = sidePanelPage.locator('#vocab-export-button');

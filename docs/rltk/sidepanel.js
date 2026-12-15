@@ -807,6 +807,13 @@ class RussianToolsSidePanel {
             });
         });
 
+        // The sticky sub-tab bar sits just below the sticky tab bar, whose height varies
+        // (tab labels can wrap).
+        const tabNav = document.querySelector('.tab-navigation');
+        new ResizeObserver(() => {
+            document.body.style.setProperty('--tab-nav-height', `${tabNav.offsetHeight}px`);
+        }).observe(tabNav);
+
         // Sub-tab navigation
         document.querySelectorAll('.sub-tab-button').forEach(button => {
             button.addEventListener('click', (e) => {

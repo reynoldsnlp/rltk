@@ -260,8 +260,11 @@ datalist#density-ticks option {
     }
 }
 
-/* Tab Navigation */
+/* Tab Navigation: stays in view while the tab content scrolls. */
 .tab-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 21; /* above the sub-tab navigation */
     display: flex;
     align-items: center;
     background: white;
@@ -852,10 +855,10 @@ datalist#density-ticks option {
 }
 
 /* Sub-tab navigation */
-/* Stays in view while the sub-tab content scrolls. */
+/* Stays in view, just below the tab navigation, while the sub-tab content scrolls. */
 .sub-tab-navigation {
     position: sticky;
-    top: 0;
+    top: var(--tab-nav-height, 0px);
     z-index: 20; /* above the vocabulary header and case tooltips */
     background-color: #f5f5f5;
     display: flex;
