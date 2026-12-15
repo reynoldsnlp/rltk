@@ -448,6 +448,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
                         .map(r => [r.l, ...stripWeights(r.ts)].join(' ')).join('\n');
                     lemmaHeader.title = removedText ? `${readingsText}\n\nREMOVED:\n${removedText}` : readingsText;
 
+                    headerContainer.appendChild(this.createVocabularyAddButton(
+                        this.getVocabularyExportRowForLemma(preferredReading.originalLemma, tags[0])));
                     headerContainer.appendChild(lemmaHeader);
                     lemmaDiv.appendChild(headerContainer);
 

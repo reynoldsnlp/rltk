@@ -147,21 +147,60 @@ Object.assign(RussianToolsSidePanel.prototype, {
         });
     },
 
-    setVocabularyAddButtonState(button, row) {
-        const added = this.vocabularyState.exportRows.has(row.key);
-        const label = added ? `Remove "${row.lemma}" from export` : `Add "${row.lemma}" to export`;
+    /** Plus/checkmark toggle that adds a word to (or removes it from) the export list. */
+    createVocabularyAddButton(row) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vocab-add-button';
+        button.dataset.key = row.key;
+        button.dataset.lemma = row.lemma;
+        button.addEventListener('click', () => {
+            const exportRows = this.vocabularyState.exportRows;
+            if (exportRows.has(row.key)) exportRows.delete(row.key);
+            else exportRows.set(row.key, { ...row }); // a copy, so export edits don't touch the table
+            this.updateVocabularyAddButtons();
+        });
+        this.setVocabularyAddButtonState(button);
+        return button;
+    },
+
+    setVocabularyAddButtonState(button) {
+        const added = this.vocabularyState.exportRows.has(button.dataset.key);
+        const lemma = button.dataset.lemma;
+        const label = added ? `Remove "${lemma}" from the export list` : `Add "${lemma}" to the export list`;
         button.setAttribute('aria-pressed', added ? 'true' : 'false');
         button.setAttribute('aria-label', label);
         button.title = label;
     },
 
-    toggleVocabularyExportRow(row, button) {
-        const exportRows = this.vocabularyState.exportRows;
-        if (exportRows.has(row.key)) exportRows.delete(row.key);
-        else exportRows.set(row.key, row);
-        this.setVocabularyAddButtonState(button, row);
+    /** Syncs every add button (vocabulary table and word analysis), the header toggle, and the count. */
+    updateVocabularyAddButtons() {
+        document.querySelectorAll('.vocab-add-button[data-key]').forEach(button => this.setVocabularyAddButtonState(button));
         this.updateVocabularyAddAllButton();
         this.updateVocabularyExportCount();
+    },
+
+    /**
+     * The export-list row for a word in the word analysis: its vocabulary-table row
+     * when it has one (same key as loadVocabulary), otherwise a row built from the lemma.
+     */
+    getVocabularyExportRowForLemma(lemma, posTag) {
+        const normalized = RLTK_FREQ.normalizeLemma(lemma);
+        const canonPos = RLTK_FREQ.canonicalPos(posTag);
+        const key = canonPos ? `${normalized}+${canonPos}` : normalized;
+        const existing = this.vocabularyState.exportRows.get(key)
+            || this.vocabularyState.rows.find(row => row.key === key);
+        if (existing) return existing;
+        const translationInfo = this.getVocabularyTranslation(lemma);
+        return {
+            key,
+            lemma: normalized,
+            count: 0,
+            ll: 0,
+            canonPos,
+            translation: translationInfo ? translationInfo.gloss : '',
+            pos: canonPos ? RLTK_FREQ.posLabel(canonPos) : (translationInfo ? translationInfo.pos : '')
+        };
     },
 
     /** Header toggle: adds every visible word, or removes them all if all are already added. */
@@ -171,20 +210,15 @@ Object.assign(RussianToolsSidePanel.prototype, {
         const allAdded = visibleRows.every(row => exportRows.has(row.key));
         visibleRows.forEach(row => {
             if (allAdded) exportRows.delete(row.key);
-            else exportRows.set(row.key, row);
+            else if (!exportRows.has(row.key)) exportRows.set(row.key, { ...row });
         });
-        // Buttons are in the same order as visibleRows (both come from one render).
-        document.querySelectorAll('#vocabulary-table-body .vocab-add-button').forEach((button, i) => {
-            this.setVocabularyAddButtonState(button, visibleRows[i]);
-        });
-        this.updateVocabularyAddAllButton();
-        this.updateVocabularyExportCount();
+        this.updateVocabularyAddButtons();
     },
 
     updateVocabularyAddAllButton() {
         const { exportRows, visibleRows } = this.vocabularyState;
         const allAdded = visibleRows.length > 0 && visibleRows.every(row => exportRows.has(row.key));
-        const label = allAdded ? 'Remove all words from export' : 'Add all words to export';
+        const label = allAdded ? 'Remove all words from the export list' : 'Add all words to the export list';
         const button = document.getElementById('vocab-add-all');
         button.setAttribute('aria-pressed', allAdded ? 'true' : 'false');
         button.setAttribute('aria-label', label);
@@ -202,9 +236,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
     updateVocabularyExportCount() {
         const n = this.getVocabularyExportRows().length;
         const unit = n === 1 ? 'word' : 'words';
-        document.getElementById('vocab-export-hint').style.display = n ? 'none' : '';
-        document.getElementById('vocab-export-summary').style.display = n ? '' : 'none';
-        document.getElementById('vocab-export-button').style.display = n ? '' : 'none';
+        document.getElementById('vocab-export-button').hidden = !n;
         document.getElementById('vocab-export-unit').textContent = unit;
         document.getElementById('vocab-export-title').textContent = `Export ${n} ${unit}`;
         const count = document.getElementById('vocab-export-count');
@@ -217,14 +249,44 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
     setupVocabularyExport() {
         const status = document.getElementById('vocab-export-status');
-        const modal = this.setupModal('vocab-export-modal', 'vocab-export-button', 'vocab-export-close',
-            () => { status.textContent = ''; });
+        const modal = this.setupModal('vocab-export-modal', 'vocab-export-button', 'vocab-export-close', () => {
+            status.textContent = '';
+            this.renderVocabularyExportTable();
+        });
 
         document.getElementById('vocab-add-all').addEventListener('click', () => this.toggleAllVocabularyExportRows());
         modal.querySelectorAll('[data-format]').forEach(button => {
             button.addEventListener('click', async () => {
                 status.textContent = await this.exportVocabulary(button.dataset.format);
             });
+        });
+    },
+
+    /** The export modal's table: one row per word to export, with editable word, POS, and translation. */
+    renderVocabularyExportTable() {
+        const tbody = document.getElementById('vocab-export-table-body');
+        tbody.innerHTML = '';
+        const labels = { lemma: 'Word', pos: 'Part of speech', translation: 'Translation' };
+        this.getVocabularyExportRows().forEach(row => {
+            const tr = tbody.insertRow();
+            Object.entries(labels).forEach(([field, label]) => {
+                const input = document.createElement('input');
+                input.value = row[field] || '';
+                input.setAttribute('aria-label', label);
+                input.addEventListener('input', () => { row[field] = input.value; });
+                tr.insertCell().appendChild(input);
+            });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'vocab-export-remove';
+            remove.title = `Remove "${row.lemma}" from the export list`;
+            remove.setAttribute('aria-label', remove.title);
+            remove.addEventListener('click', () => {
+                this.vocabularyState.exportRows.delete(row.key);
+                tr.remove();
+                this.updateVocabularyAddButtons();
+            });
+            tr.insertCell().appendChild(remove);
         });
     },
 
@@ -592,12 +654,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
             const addCell = document.createElement('td');
             addCell.className = 'vocab-add-cell';
-            const addButton = document.createElement('button');
-            addButton.type = 'button';
-            addButton.className = 'vocab-add-button';
-            this.setVocabularyAddButtonState(addButton, row);
-            addButton.addEventListener('click', () => this.toggleVocabularyExportRow(row, addButton));
-            addCell.appendChild(addButton);
+            addCell.appendChild(this.createVocabularyAddButton(row));
             tr.appendChild(addCell);
 
             const wordCell = document.createElement('td');

@@ -394,7 +394,6 @@ datalist#density-ticks option {
 }
 
 #analysis-error-close,
-#vocab-export-close,
 #ambiguity-info-close,
 #span-click-override-close {
     border: 1px solid #ccc;
@@ -455,9 +454,10 @@ datalist#density-ticks option {
     justify-content: flex-start;
 }
 
-/* Sits just left of the stress select; whichever is first takes the free space. */
+/* Dev-only, on its own line below the controls. */
 .reading-tutor-ambiguity-toggle {
-    margin-left: auto;
+    flex: 0 0 100%;
+    text-align: right;
     font-size: 12px;
     color: #333;
     white-space: nowrap;
@@ -469,7 +469,15 @@ datalist#density-ticks option {
     vertical-align: middle;
 }
 
-body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
+/* Sits just left of the stress select; whichever is first takes the free space. */
+.reading-tutor-export {
+    margin-left: auto;
+    font-size: 12px;
+    padding: 3px 10px;
+    white-space: nowrap;
+}
+
+.reading-tutor-export:not([hidden]) + .reading-tutor-stress-select {
     margin-left: 0;
 }
 
@@ -844,7 +852,12 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
 }
 
 /* Sub-tab navigation */
+/* Stays in view while the sub-tab content scrolls. */
 .sub-tab-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 20; /* above the vocabulary header and case tooltips */
+    background-color: #f5f5f5;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -916,31 +929,9 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
     border-color: #2c5aa0;
 }
 
-.vocabulary-export-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 24px; /* same height with or without the Export button */
-    margin-bottom: 8px;
-    font-size: 0.85em;
-}
-
-.vocab-export-hint {
-    color: #666;
-}
-
-.vocab-export-hint .vocab-add-icon {
-    color: #2c5aa0;
-}
-
-#vocab-export-button {
-    padding: 3px 12px;
-}
-
 .vocab-export-count {
     display: inline-block;
     font-weight: 600;
-    color: #2c5aa0;
 }
 
 .vocab-export-count.pulse {
@@ -986,13 +977,87 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
     display: none;
 }
 
+.vocab-export-content {
+    position: relative;
+}
+
+.modal-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    border: none;
+    background: none;
+    color: #666;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.modal-close:hover {
+    color: #333;
+}
+
+/* Editable preview of the export list. */
+.vocab-export-table-wrapper {
+    max-height: 40vh;
+    overflow: auto;
+}
+
+.vocab-export-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85em;
+    text-align: left;
+}
+
+.vocab-export-table th,
+.vocab-export-table td {
+    border: 1px solid #e0e0e0;
+    padding: 2px 4px;
+}
+
+.vocab-export-table th {
+    background: #f7f7f7;
+}
+
+.vocab-export-table td:last-child {
+    width: 1%;
+    text-align: center;
+}
+
+/* Red trash can, drawn with a mask so it takes the background color. */
+.vocab-export-remove {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    background-color: #c62828;
+    cursor: pointer;
+    vertical-align: middle;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 3v1H4v2h16V4h-5V3H9zM5 8l1 13h12l1-13H5zm4 2h2v9H9v-9zm4 0h2v9h-2v-9z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 3v1H4v2h16V4h-5V3H9zM5 8l1 13h12l1-13H5zm4 2h2v9H9v-9zm4 0h2v9h-2v-9z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.vocab-export-remove:hover {
+    background-color: #8e0000;
+}
+
+.vocab-export-table input {
+    box-sizing: border-box;
+    width: 100%;
+    border: none;
+    font: inherit;
+}
+
 /* Circle-plus "add to export" toggle; becomes a checkmark once added. */
 .vocabulary-table .vocab-add-cell {
     text-align: center;
     padding: 6px 4px;
 }
 
+/* Flex, so the button is exactly its fixed-size icon, not a line of text. */
 .vocab-add-button {
+    display: inline-flex;
     padding: 0;
     border: none;
     background: none;
@@ -1001,8 +1066,7 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
     vertical-align: middle;
 }
 
-.vocab-add-button::before,
-.vocab-add-icon::before {
+.vocab-add-button::before {
     content: '+';
     display: inline-flex;
     align-items: center;
@@ -1017,9 +1081,8 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
 }
 
 /* Draw the plus with two bars rather than a '+' glyph, whose vertical position
-   varies by font (it sat low in the hint text). */
-.vocab-add-button::before,
-.vocab-add-icon::before {
+   varies by font. */
+.vocab-add-button::before {
     content: '';
     --bar: linear-gradient(currentColor, currentColor) center / 50% 1.5px no-repeat,
         linear-gradient(currentColor, currentColor) center / 1.5px 50% no-repeat;
@@ -1028,12 +1091,6 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
 
 .vocab-add-button:hover::before {
     background: var(--bar), #eef3fb;
-}
-
-/* Inline in the hint text, centered on the surrounding line. */
-.vocab-add-icon {
-    display: inline-flex;
-    vertical-align: text-bottom;
 }
 
 .ambiguity-option label {
@@ -1048,11 +1105,10 @@ body.dev-mode .reading-tutor-ambiguity-toggle + .reading-tutor-stress-select {
     text-align: left;
 }
 
+/* A drawn checkmark, not the emoji: a glyph sits on a text line and nudged the layout. */
 .vocab-add-button[aria-pressed="true"]::before {
-    content: '\2705';
     border-color: transparent;
-    background: none;
-    font-weight: normal;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2343a047'/%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .vocabulary-table-wrapper {

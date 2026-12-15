@@ -3,6 +3,12 @@
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
 const { waitForFixtureTabId, waitForSidePanelReady, waitForReadingTutorSettled, openFixture, openSidePanel } = require('./test-helpers');
 
+// Size only: clicking may scroll the panel, which moves elements without resizing them.
+const boxSize = async (locator) => {
+  const { width, height } = await locator.boundingBox();
+  return { width, height };
+};
+
 test.describe('Reading Tutor vocabulary', () => {
   test.beforeEach(async ({ serviceWorker, browserContext }) => {
     await serviceWorker.evaluate(() => new Promise(resolve => chrome.storage.local.clear(resolve)));
@@ -314,11 +320,10 @@ test.describe('Reading Tutor vocabulary', () => {
     const rows = sidePanelPage.locator('#vocabulary-table tbody tr');
     await expect.poll(() => rows.count(), { timeout: 20000 }).toBeGreaterThan(1);
 
-    const exportRow = sidePanelPage.locator('.vocabulary-export-row');
+    // The Export button sits in the reading tutor controls, shown once a word is added.
+    const exportButton = sidePanelPage.locator('#reading-tutor-controls #vocab-export-button');
     const count = sidePanelPage.locator('#vocab-export-count');
-    await expect(exportRow).toBeVisible();
-    await expect(exportRow).toContainText('to add words to an export list');
-    await expect(sidePanelPage.locator('#vocab-export-button')).toBeHidden();
+    await expect(exportButton).toBeHidden();
 
     const firstAdd = rows.nth(0).locator('.vocab-add-button');
     const secondAdd = rows.nth(1).locator('.vocab-add-button');
@@ -326,17 +331,28 @@ test.describe('Reading Tutor vocabulary', () => {
     const firstWord = (await rows.nth(0).locator('td').nth(1).textContent()).trim();
     expect(firstWord.length).toBeGreaterThan(0);
 
+    // Toggling doesn't change the layout (the checkmark used to change the row height).
+    const rowSize = await boxSize(rows.nth(0));
+    const addSize = await boxSize(firstAdd);
     await firstAdd.click();
     await expect(firstAdd).toHaveAttribute('aria-pressed', 'true');
-    await expect(exportRow).toBeVisible();
-    await expect(exportRow).toContainText('Export 1 word');
+    expect(await boxSize(rows.nth(0))).toEqual(rowSize);
+    expect(await boxSize(firstAdd)).toEqual(addSize);
+    await firstAdd.click();
+    await expect(firstAdd).toHaveAttribute('aria-pressed', 'false');
+    await expect(firstAdd).toHaveAttribute('title', `Add "${firstWord}" to the export list`);
+
+    await firstAdd.click();
+    await expect(firstAdd).toHaveAttribute('aria-pressed', 'true');
+    await expect(firstAdd).toHaveAttribute('title', `Remove "${firstWord}" from the export list`);
+    await expect(exportButton).toHaveText('Export 1 word');
     await expect(count).toHaveClass(/pulse/);
 
     await secondAdd.click();
-    await expect(exportRow).toContainText('Export 2 words');
+    await expect(exportButton).toHaveText('Export 2 words');
     await secondAdd.click();
     await expect(secondAdd).toHaveAttribute('aria-pressed', 'false');
-    await expect(exportRow).toContainText('Export 1 word');
+    await expect(exportButton).toHaveText('Export 1 word');
 
     // Header toggle: selects all words unless all are already selected.
     const addAll = sidePanelPage.locator('#vocab-add-all');
@@ -349,14 +365,22 @@ test.describe('Reading Tutor vocabulary', () => {
     await addAll.click();
     await expect(addAll).toHaveAttribute('aria-pressed', 'false');
     await expect(firstAdd).toHaveAttribute('aria-pressed', 'false');
-    await expect(exportRow).toContainText('to add words to an export list');
+    await expect(exportButton).toBeHidden();
     await firstAdd.click();
-    await expect(exportRow).toContainText('Export 1 word');
+    await expect(exportButton).toHaveText('Export 1 word');
 
     const modal = sidePanelPage.locator('#vocab-export-modal');
     await sidePanelPage.locator('#vocab-export-button').click();
     await expect(modal).toBeVisible();
     await expect(modal.locator('h3')).toHaveText('Export 1 word');
+    await expect(modal.locator('#vocab-export-close')).toHaveText('×');
+
+    // The modal lists the words to export; edits go into the export, not the vocabulary table.
+    const exportRows = modal.locator('#vocab-export-table-body tr');
+    await expect(exportRows).toHaveCount(1);
+    await expect(exportRows.locator('input[aria-label="Word"]')).toHaveValue(firstWord);
+    const tableTranslation = (await rows.nth(0).locator('.vocab-translation-cell').textContent()).trim();
+    await exportRows.locator('input[aria-label="Translation"]').fill('my own gloss');
 
     const download = async (format) => {
       const [file] = await Promise.all([
@@ -372,6 +396,7 @@ test.describe('Reading Tutor vocabulary', () => {
     const csvText = csv.bytes.toString('utf8');
     expect(csvText.startsWith('\uFEFFWord,Part of speech,Translation,Frequency on page,Significance (stars),Log-likelihood\r\n')).toBe(true);
     expect(csvText).toContain(firstWord);
+    expect(csvText).toContain('my own gloss');
 
     const xlsx = await download('excel');
     expect(xlsx.name).toBe('rltk-vocabulary.xlsx');
@@ -398,6 +423,19 @@ test.describe('Reading Tutor vocabulary', () => {
 
     await modal.locator('#vocab-export-close').click();
     await expect(modal).toBeHidden();
+    await expect(rows.nth(0).locator('.vocab-translation-cell')).toHaveText(tableTranslation);
+
+    // The edit is kept when the modal reopens; the trash button removes the word everywhere.
+    await sidePanelPage.locator('#vocab-export-button').click();
+    await expect(exportRows.locator('input[aria-label="Translation"]')).toHaveValue('my own gloss');
+    await expect(exportRows.locator('.vocab-add-button')).toHaveCount(0);
+    const trash = exportRows.locator('td:last-child .vocab-export-remove');
+    await expect(trash).toHaveAttribute('title', `Remove "${firstWord}" from the export list`);
+    await trash.click();
+    await expect(exportRows).toHaveCount(0);
+    await expect(modal.locator('h3')).toHaveText('Export 0 words');
+    await expect(firstAdd).toHaveAttribute('aria-pressed', 'false');
+    await modal.locator('#vocab-export-close').click();
 
     const escaped = await sidePanelPage.evaluate(() => {
       const row = { lemma: 'да, нет', pos: 'proper noun', translation: 'say "hi"\tnow <b>', count: 3, keywordStars: 4, ll: 12.5 };
@@ -410,6 +448,44 @@ test.describe('Reading Tutor vocabulary', () => {
     expect(ankiFields).toHaveLength(3);
     expect(ankiFields[1]).toContain('say &quot;hi&quot; now &lt;b&gt;');
     expect(ankiFields[2]).toBe('RLTK proper_noun');
+  });
+
+  test('word analysis lemma groups add words to the export list', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-removed-readings.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+
+    // The sub-tab bar stays in view on every sub-tab; the dev-only ambiguity toggle
+    // sits below the controls, not in them.
+    await expect(sidePanelPage.locator('.sub-tab-navigation')).toHaveCSS('position', 'sticky');
+    await expect(sidePanelPage.locator('#reading-tutor-controls #highlight-ambiguity')).toHaveCount(0);
+
+    await page.locator('.ʁ-reading-tutor', { hasText: 'живу' }).first().click();
+    const group = sidePanelPage.locator('#reading-tutor-results .lemma-group');
+    await expect(group).toHaveCount(1, { timeout: 20000 });
+    // The toggle sits just left of the lemma heading.
+    const add = group.locator('.vocab-add-button:has(+ h4)');
+    await expect(add).toHaveCount(1);
+    await expect(add).toHaveAttribute('title', 'Add "жить" to the export list');
+
+    const exportButton = sidePanelPage.locator('#vocab-export-button');
+    const header = group.locator('div:has(> h4)').first();
+    const headerSize = await boxSize(header);
+    const addSize = await boxSize(add);
+    await add.click();
+    await expect(add).toHaveAttribute('aria-pressed', 'true');
+    expect(await boxSize(header)).toEqual(headerSize);
+    expect(await boxSize(add)).toEqual(addSize);
+    await expect(exportButton).toHaveText('Export 1 word');
+
+    // The vocabulary table shows the same word as added; removing it there updates the lemma group.
+    await sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]').click();
+    const row = sidePanelPage.locator('#vocabulary-table tbody tr', { has: sidePanelPage.locator('td', { hasText: /^жить$/ }) });
+    const rowAdd = row.locator('.vocab-add-button');
+    await expect(rowAdd).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
+    await rowAdd.click();
+    await expect(add).toHaveAttribute('aria-pressed', 'false');
+    await expect(exportButton).toBeHidden();
   });
 
   test('counts a word split across text nodes once', async ({ page, browserContext, extensionId }, testInfo) => {
