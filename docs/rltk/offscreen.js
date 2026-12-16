@@ -138,13 +138,17 @@ function resolveModelUrls(path) {
     return [chrome.runtime.getURL(path)];
 }
 
+// Only the website (which sets self.RLTK_RESOLVE_MODEL) shows model-loading status.
+function reportsModelStatus() {
+    return typeof self.RLTK_RESOLVE_MODEL === 'function';
+}
+
 /**
  * Tells the website's model-loading status UI about download progress or a
- * failure. Only the website (which sets self.RLTK_RESOLVE_MODEL) listens, so
- * the extension sends nothing.
+ * failure. The extension sends nothing.
  */
 function reportModelStatus(message) {
-    if (typeof self.RLTK_RESOLVE_MODEL !== 'function') return;
+    if (!reportsModelStatus()) return;
     chrome.runtime.sendMessage(message).catch(() => {});
 }
 
@@ -157,52 +161,50 @@ function reportModelError(name, message) {
 }
 
 /**
- * Fetches a single URL, streaming the body to report download progress.
- * Returns a Response backed by the fully-buffered bytes (so callers can still
- * call .text()/.arrayBuffer()).
+ * Fetches a single URL's bytes. Models are large (the tokenizer is ~400 MB), so
+ * the body is held only once: read whole when no progress is reported (the
+ * extension), or streamed into one buffer sized from Content-Length, which grows
+ * only if that size is missing or wrong.
  */
-async function fetchModelResponse(url, name) {
+async function fetchModelBytes(url, name) {
     const response = await fetch(url);
     if (!response.ok) {
         throw new Error(`HTTP ${response.status} for ${url}`);
     }
-    if (!response.body || typeof response.body.getReader !== 'function') {
-        return response;
+    if (!reportsModelStatus() || !response.body) {
+        return new Uint8Array(await response.arrayBuffer());
     }
 
     const total = Number(response.headers.get('Content-Length')) || 0;
     const reader = response.body.getReader();
-    const chunks = [];
+    let buf = new Uint8Array(total || 1024 * 1024);
     let loaded = 0;
     let lastReported = 0;
     const step = 1024 * 1024; // report at most every 1MB
     for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value);
+        if (loaded + value.length > buf.length) {
+            const bigger = new Uint8Array(Math.max(buf.length * 2, loaded + value.length));
+            bigger.set(buf.subarray(0, loaded));
+            buf = bigger;
+        }
+        buf.set(value, loaded);
         loaded += value.length;
         if (loaded - lastReported >= step || (total && loaded >= total)) {
             lastReported = loaded;
             reportModelProgress(name, loaded, total);
         }
     }
-
-    const buf = new Uint8Array(loaded);
-    let offset = 0;
-    for (const chunk of chunks) {
-        buf.set(chunk, offset);
-        offset += chunk.length;
-    }
-    return new Response(buf, { status: 200 });
+    return loaded === buf.length ? buf : buf.slice(0, loaded);
 }
 
 /**
- * Loads a model file as a Response, trying each candidate URL in order and
- * (for remote http(s) URLs) persisting successful downloads in the Cache API
- * so reloads don't re-download. Cache logic no-ops for chrome-extension:// URLs,
- * leaving extension behavior unchanged.
+ * Loads a model file's bytes, trying each candidate URL in order and (for
+ * remote http(s) URLs) persisting successful downloads in the Cache API so
+ * reloads don't re-download. Cache logic no-ops for chrome-extension:// URLs.
  */
-async function loadModelResponse(path) {
+async function loadModelBytes(path) {
     const name = path.split('/').pop();
     const urls = resolveModelUrls(path);
 
@@ -231,16 +233,16 @@ async function loadModelResponse(path) {
                 if (cached) {
                     console.log(`${attempt}: cache HIT — ${url}`);
                     reportModelProgress(name, 1, 1);
-                    return cached;
+                    return new Uint8Array(await cached.arrayBuffer());
                 }
             }
             console.log(`${attempt}: fetching — ${url}`);
-            const response = await fetchModelResponse(url, name);
+            const bytes = await fetchModelBytes(url, name);
             if (cache && isHttp) {
-                try { await cache.put(url, response.clone()); } catch (e) { /* quota — ignore */ }
+                try { await cache.put(url, new Response(bytes)); } catch (e) { /* quota — ignore */ }
             }
             console.log(`${attempt}: SUCCESS — ${url}`);
-            return response;
+            return bytes;
         } catch (error) {
             lastError = error;
             // Per-URL failures are expected (fallback chain) — log but stay quiet
@@ -262,13 +264,20 @@ function locateWasm(path, scriptDirectory) {
 
 /**
  * Fetches a model into the HFST virtual FS, passes its path to `parse`, and then
- * deletes the file: the parsed model lives in the WASM heap, so the MEMFS copy
+ * deletes the file: the parsed model lives in the WASM heap, so the file's bytes
  * would only waste memory (~400 MB for the tokenizer).
  */
 async function loadHfstModel(path, parse) {
     const file = '/' + path.split('/').pop();
-    const response = await loadModelResponse(path);
-    hfst.FS.writeFile(file, new Uint8Array(await response.arrayBuffer()));
+    const bytes = await loadModelBytes(path);
+    // canOwn (the last argument): the file keeps these bytes instead of a copy.
+    // (writeFile's option for this has a minified name in this build.)
+    const stream = hfst.FS.open(file, 'w');
+    try {
+        hfst.FS.write(stream, bytes, 0, bytes.length, 0, true);
+    } finally {
+        hfst.FS.close(stream);
+    }
     try {
         return parse(file);
     } finally {
@@ -348,8 +357,8 @@ async function ensureL2Analyser() {
 async function initCg3() {
     if (!cg3) cg3 = await createCG3Module({ locateFile: locateWasm });
     if (!cg3Applicator) {
-        const response = await loadModelResponse('rltk/resources/models/disambiguator.cg3');
-        cg3.FS.writeFile(cg3GrammarPath, await response.text(), { encoding: 'utf8' });
+        const bytes = await loadModelBytes('rltk/resources/models/disambiguator.cg3');
+        cg3.FS.writeFile(cg3GrammarPath, new TextDecoder().decode(bytes), { encoding: 'utf8' });
         createCg3Applicator();
     }
 }

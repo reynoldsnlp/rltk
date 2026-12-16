@@ -110,6 +110,37 @@ test.describe('Offscreen WASM resources', () => {
     expect(generated).toEqual({ success: true, data: ['книги'] });
   });
 
+  test('a streamed model download is read into one buffer, whatever its Content-Length says', async ({ page, baseURL }) => {
+    await openOffscreen(page, baseURL);
+    // Three 1.5 MB chunks of 1s, 2s, and 3s, served with each Content-Length.
+    const results = await page.evaluate(async () => {
+      const size = 1.5 * 1024 * 1024;
+      const realFetch = self.fetch;
+      const out = {};
+      try {
+        for (const [label, length] of [['exact', 3 * size], ['missing', undefined], ['too small', 1024], ['too large', 10 * size]]) {
+          self.fetch = async () => new Response(new ReadableStream({
+            start(controller) {
+              for (const value of [1, 2, 3]) controller.enqueue(new Uint8Array(size).fill(value));
+              controller.close();
+            }
+          }), { headers: length === undefined ? {} : { 'Content-Length': String(length) } });
+          const bytes = await fetchModelBytes('https://example.test/model.hfstol', 'model.hfstol');
+          const intact = bytes.length === 3 * size && [0, size, 2 * size].every((start, i) =>
+            bytes[start] === i + 1 && bytes[start + size - 1] === i + 1);
+          out[label] = { intact, buffer: bytes.buffer.byteLength === bytes.length ? 'exact' : 'larger' };
+        }
+      } finally {
+        self.fetch = realFetch;
+      }
+      return { streamed: reportsModelStatus(), out };
+    });
+    expect(results.streamed).toBe(true); // the website's path, which reports progress
+    for (const label of ['exact', 'missing', 'too small', 'too large']) {
+      expect(results.out[label], label).toEqual({ intact: true, buffer: 'exact' });
+    }
+  });
+
   test('a batch generate answers each request in order, with null for one that fails', async ({ page, baseURL }) => {
     await openOffscreen(page, baseURL);
     const batch = await send(page, { action: 'generate', requests: [
