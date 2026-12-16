@@ -222,9 +222,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 } else {
                     this.clearAnalysisWarning();
                 }
-                // Same fallback as getCohortArray() in content.js (a different context).
-                const { disambigArray, ambigArray } = analysisResponse.data || {};
-                cohorts = (disambigArray?.length ? disambigArray : ambigArray) || [];
+                // The ambiguous analysis when CG3 failed (see warnings).
+                cohorts = analysisResponse.data?.disambigArray || [];
             }
 
             if (Array.isArray(cohorts)) {

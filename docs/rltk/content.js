@@ -36,11 +36,9 @@
     }
 
     // offscreen.js normalizes readings to `rs` and always sets disambigArray
-    // (the ambiguous analysis when CG3 fails). The side panel repeats this
-    // fallback in sidepanel/word-analysis.js (a different context).
+    // (the ambiguous analysis when CG3 fails).
     function getCohortArray(cohortArrays) {
-        const { disambigArray, ambigArray } = cohortArrays || {};
-        return (disambigArray?.length ? disambigArray : ambigArray) || [];
+        return cohortArrays?.disambigArray || [];
     }
 
     function resetAnalysisIssueState() {

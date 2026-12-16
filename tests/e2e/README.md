@@ -72,6 +72,14 @@ the Chrome Web Store.
 
 ### Other extension specs worth knowing
 
+- `perf-baseline.spec.js` — a benchmark, not a test: skipped unless
+  `RLTK_PERF=1`. Run it alone (`--workers=1`). It takes the extension id from
+  the service worker's URL because the `extensionId` fixture's warm-up loads the
+  models, which would make the "cold" run warm. It measures the extension
+  renderer process's RSS, not the whole browser.
+- `background-offscreen.spec.js` — the background checks for the offscreen
+  document once, and checks again and retries when a forward fails. Requests
+  are sent from an extension page (`rltk/background.js` opened as a page).
 - `reading-tutor-stress.spec.js` — Reading Tutor stress is lazy: only spans
   within about a screen of the viewport get it (`data-stress-status`), and only
   while a stress mode is on. A test that checks stress on text far down a page

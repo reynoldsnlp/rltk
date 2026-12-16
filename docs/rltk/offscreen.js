@@ -459,15 +459,7 @@ async function handleMorphAnalysisRequest(text, context = {}) {
         throw createWasmError('tokenization (HFST)', error, requestContext);
     }
 
-    let ambigJsonl;
-    try {
-        ambigJsonl = cgToJsonl(ambigOutput);
-    } catch (error) {
-        throw createWasmError('format conversion (ambiguous)', error, { ...requestContext, input: ambigOutput });
-    }
-    const ambigArray = normalizeCohortArray(await jsonlToJsonArray(ambigJsonl));
-
-    let disambigArray = ambigArray;
+    let disambigArray;
     try {
         const { kept, removed } = splitCg3Trace(await runCg3Disambiguation(ambigOutput, { trace: true }));
         disambigArray = normalizeCohortArray(await jsonlToJsonArray(cgToJsonl(kept)));
@@ -486,10 +478,16 @@ async function handleMorphAnalysisRequest(text, context = {}) {
             sourceUrl: requestContext.sourceUrl || 'unknown',
             inputLength: ambigOutput.length
         });
+        // Fall back to the ambiguous analysis (all readings).
+        try {
+            disambigArray = normalizeCohortArray(await jsonlToJsonArray(cgToJsonl(ambigOutput)));
+        } catch (conversionError) {
+            throw createWasmError('format conversion (ambiguous)', conversionError, { ...requestContext, input: ambigOutput });
+        }
     }
 
+    // disambigArray holds the ambiguous analysis when CG3 failed (see warnings).
     return {
-        "ambigArray": ambigArray,
         "disambigArray": disambigArray,
         ...(warnings.length ? { warnings } : {})
     };

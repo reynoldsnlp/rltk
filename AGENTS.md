@@ -22,7 +22,8 @@ RLTK (Russian Language ToolKit) is a Chrome MV3 extension that also runs as a we
   - Side panel: `sidepanel.js` defines `RussianToolsSidePanel`. Feature files in `sidepanel/` add methods with `Object.assign(RussianToolsSidePanel.prototype, {...})` and are loaded by `sidepanel.html`.
   - Offscreen document: `offscreen.js` runs the HFST analyzer/generator and the CG3 disambiguator as WASM.
 - **Routing:** `utils/routes.js` is the single source for the content-script bundle (in injection order) and for which messages go to the offscreen document or the content script. Both `background.js` and the website load it.
-- **Messaging:** callers don't address the offscreen document directly. The background forwards offscreen actions there. Replies have the shape `{success, data}` (or `{success: false, error}`).
+- **Messaging:** callers don't address the offscreen document directly. The background forwards offscreen actions there; it checks once that the document exists, and again (retrying once) only when a forward fails. Replies have the shape `{success, data}` (or `{success: false, error}`). A `morph_analysis` reply's `data.disambigArray` holds the ambiguous analysis when CG3 failed, which `data.warnings` then reports.
+- **Memory:** the offscreen document runs in the extension's shared renderer process with the service worker and side panel. Loading the models takes that process to about 2.4 GB at peak and 1.6 GB settled.
 - **Website:** `docs/web/chrome-shim.js` emulates the `chrome.*` APIs over a message bus between iframes. `web-loader.js` loads the shim first on the website and does nothing in the extension. `bootstrap.js` and `config.js` set up the page. A change to messaging, storage, or tabs usually needs to work in both the extension and the shim.
 
 ## Topics

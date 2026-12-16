@@ -72,8 +72,12 @@ test.describe('Offscreen WASM resources', () => {
     expect(big.success).toBe(true);
     expect(big.data.warnings).toBeUndefined();
     // Disambiguation keeps every cohort, in order (a trapped applicator replays stale input).
-    const words = (cohorts) => cohorts.filter(c => c.w !== undefined).map(c => c.w);
-    expect(words(big.data.disambigArray)).toEqual(words(big.data.ambigArray));
+    const tokens = await page.evaluate((text) => tokenizer.tokenize(text, tokenizeSettings)
+      .split('\n').filter(line => /^"<.*>"$/.test(line)).map(line => line.slice(2, -2)), bigText);
+    expect(tokens.length).toBeGreaterThan(0);
+    expect(big.data.disambigArray.filter(c => c.w !== undefined).map(c => c.w)).toEqual(tokens);
+    // Only the disambiguated analysis is sent (the ambiguous one is a CG3-failure fallback).
+    expect(big.data.ambigArray).toBeUndefined();
     expect(await page.evaluate(() => cg3Applicator)).not.toBe(applicator); // it did trap
 
     expect(await send(page, { action: 'morph_analysis', text: SAMPLE })).toEqual(before);

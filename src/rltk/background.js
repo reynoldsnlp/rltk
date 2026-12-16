@@ -69,6 +69,34 @@ async function createOffscreenDocument() {
   console.warn('Offscreen document did not respond to ping.');
 }
 
+// Checked once, not per request; forgotten when a check or a forward fails.
+let offscreenReady = null;
+
+function ensureOffscreenDocument() {
+    if (!offscreenReady) {
+        offscreenReady = createOffscreenDocument().catch((error) => {
+            offscreenReady = null;
+            throw error;
+        });
+    }
+    return offscreenReady;
+}
+
+/**
+ * Sends a request to the offscreen document. If it can't be reached (e.g. it
+ * crashed), checks for it again, recreating it if needed, and retries once.
+ */
+async function sendToOffscreen(message) {
+    await ensureOffscreenDocument();
+    try {
+        return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+        offscreenReady = null;
+        await ensureOffscreenDocument();
+        return chrome.runtime.sendMessage(message);
+    }
+}
+
 // Set up side panel on installation
 chrome.runtime.onInstalled.addListener(() => {
   // We handle the click manually to ensure script injection happens while activeTab is fresh
@@ -147,8 +175,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (OFFSCREEN_ACTIONS.has(request.action)) {
         (async () => {
             try {
-                await createOffscreenDocument();
-                const response = await chrome.runtime.sendMessage({
+                const response = await sendToOffscreen({
                     ...request,
                     target: 'offscreen',
                     sourceUrl: request.sourceUrl || sender?.tab?.url || 'unknown'
