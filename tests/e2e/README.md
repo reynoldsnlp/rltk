@@ -72,6 +72,12 @@ the Chrome Web Store.
 
 ### Other extension specs worth knowing
 
+- `reading-tutor-stress.spec.js` — Reading Tutor stress is lazy: only spans
+  within about a screen of the viewport get it (`data-stress-status`), and only
+  while a stress mode is on. A test that checks stress on text far down a page
+  must scroll to it first. The spec records the generate requests the service
+  worker forwards (wrapping `chrome.runtime.sendMessage`, restored in `finally`)
+  to check they are batched and never repeat an input.
 - `token-selector-storage.spec.js` — the density setting never touches the
   page's localStorage, and activities work on a sandboxed page where it throws.
 - `web-accessible-resources.spec.js` — a local page can fetch a model from the

@@ -684,46 +684,33 @@ async function processTokenReadings(tokenText, readings) {
     };
 }
 
-async function handleGenerateRequest(input, mode = 'default') {
-    console.log(`Handling generation request with...\n\tinput=${input}\n\tmode=${mode}`);
-
-    // g2p is loaded on demand (excluded from the primary batch).
-    if (mode === 'g2p') await ensureG2p();
-
-    let transducer;
-    switch (mode) {
-        case 'stress':
-            transducer = stressGenerator;
-            break;
-        case 'g2p':
-            transducer = g2p;
-            break;
-        default:
-            transducer = generator;
-    }
-
+// Forms generated for `input` (lemma+tags) by the 'default', 'stress', or 'g2p' transducer.
+function generate(input, mode = 'default') {
+    const transducer = mode === 'stress' ? stressGenerator : mode === 'g2p' ? g2p : generator;
     if (!transducer) {
         throw new Error(`Generator for mode '${mode}' not initialized`);
     }
-
     // Strip weight tags from input
-    input = input.replace(/\+<W:[^>]+>/g, '').trim();
+    return transducer.lookup(input.replace(/\+<W:[^>]+>/g, '').trim()).map(result => result[0].join(''));
+}
 
-    try {
-        const results = transducer.lookup(input);
-
-        // Convert HFST results to array of strings
-        const forms = [];
-        for (const result of results) {
-            let form = result[0].join('');
-            forms.push(form);
+/**
+ * Handles a single `{input, mode}` request, or a batch `{requests: [{input, mode}]}`.
+ * A batch replies with one entry per request: its forms, or null if it failed.
+ */
+async function handleGenerateRequest(request) {
+    const requests = request.requests || [{ input: request.input, mode: request.mode }];
+    // g2p is loaded on demand (excluded from the primary batch).
+    if (requests.some(r => r.mode === 'g2p')) await ensureG2p();
+    if (!request.requests) return generate(request.input, request.mode);
+    return requests.map(({ input, mode }) => {
+        try {
+            return generate(input, mode);
+        } catch (error) {
+            console.error(`Generation failed for ${input} (${mode}):`, error);
+            return null;
         }
-        console.log(`Generated forms:`, forms);
-        return forms;
-    } catch (error) {
-        console.error('Error in generation:', error);
-        throw error;
-    }
+    });
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -759,10 +746,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 await initWasmTools();
                 // Support legacy useStress param for backward compatibility
                 const mode = request.mode || (request.useStress ? 'stress' : 'default');
-                const result = await handleGenerateRequest(request.input, mode);
+                const result = await handleGenerateRequest({ ...request, mode });
                 sendResponse({ success: true, data: result });
             } catch (error) {
-                const context = { sourceUrl: request.sourceUrl || 'unknown', input: request.input };
+                const input = request.requests ? request.requests.map(r => r.input).join('\n') : request.input;
+                const context = { sourceUrl: request.sourceUrl || 'unknown', input };
                 const wrappedError = createWasmError('generation', error, context);
                 sendResponse({ success: false, error: wrappedError.message });
             }

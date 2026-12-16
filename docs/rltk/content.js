@@ -1634,30 +1634,55 @@
     });
 
     /**
-     * Helper function to send generation requests to offscreen
+     * Forms the offscreen generator gives for `input` (lemma+tags). Requests made
+     * in the same task are sent together, in chunks, and each distinct input is
+     * generated once per page; failures are not cached, so a later call retries.
      */
-    async function generateForms(input, modeOrUseStress = 'default') {
-        try {
-            // Handle legacy boolean argument
-            let mode = modeOrUseStress;
-            if (typeof modeOrUseStress === 'boolean') {
-                mode = modeOrUseStress ? 'stress' : 'default';
-            }
+    const GENERATE_CHUNK_SIZE = 200;
+    const generatedForms = new Map(); // `${mode}\n${input}` -> Promise of forms
+    let pendingGenerations = [];
 
-            const response = await chrome.runtime.sendMessage({
-                action: 'generate',
-                input: input,
-                mode: mode
+    function generateForms(input, modeOrUseStress = 'default') {
+        // Handle legacy boolean argument
+        const mode = typeof modeOrUseStress === 'boolean'
+            ? (modeOrUseStress ? 'stress' : 'default')
+            : modeOrUseStress;
+        const key = `${mode}\n${input}`;
+        if (!generatedForms.has(key)) {
+            const forms = new Promise((resolve, reject) => {
+                if (!pendingGenerations.length) queueMicrotask(sendPendingGenerations);
+                pendingGenerations.push({ input, mode, resolve, reject });
             });
+            forms.catch(() => {
+                if (generatedForms.get(key) === forms) generatedForms.delete(key);
+            });
+            generatedForms.set(key, forms);
+        }
+        // A copy, so a caller can't change the cached forms.
+        return generatedForms.get(key).then(forms => forms.slice());
+    }
 
-            if (response.success) {
-                return response.data;
-            } else {
-                throw new Error(response.error);
+    // One chunk at a time, so analysis requests can run in between.
+    async function sendPendingGenerations() {
+        const requests = pendingGenerations;
+        pendingGenerations = [];
+        for (let i = 0; i < requests.length; i += GENERATE_CHUNK_SIZE) {
+            const chunk = requests.slice(i, i + GENERATE_CHUNK_SIZE);
+            try {
+                const response = await chrome.runtime.sendMessage({
+                    action: 'generate',
+                    requests: chunk.map(({ input, mode }) => ({ input, mode }))
+                });
+                if (!response?.success) throw new Error(response?.error || 'Generation failed');
+                chunk.forEach((request, j) => {
+                    const forms = response.data[j];
+                    if (forms) request.resolve(forms);
+                    else request.reject(new Error(`Generation failed for ${request.input}`));
+                });
+            } catch (error) {
+                console.error('Error generating forms:', error);
+                chunk.forEach(request => request.reject(error));
             }
-        } catch (error) {
-            console.error('Error generating forms:', error);
-            throw error;
         }
     }
 

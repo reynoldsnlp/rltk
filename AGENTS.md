@@ -28,6 +28,8 @@ RLTK (Russian Language ToolKit) is a Chrome MV3 extension that also runs as a we
 ## Topics
 Each grammar topic in `docs/rltk/topics/` registers itself in global tables: `FilterFuncs` (which tokens match), `EnhanceFuncs["topic-activity"]` (activities such as color, click, mc, and cloze), and optionally `SubFilterFuncs` and `TopicInitFuncs`. `activities.js` dispatches to them. Shared helpers for building multiple-choice and cloze items, choosing readings, and stripping stress are on `RLTKUtils` in `utils/misc.js`; use those rather than writing per-topic copies.
 
+In content scripts, generate forms with `window.generateForms` (in `content.js`), not your own `generate` messages: it batches all requests made in the same task into a few messages and caches results per page. Start independent requests together (e.g. `Promise.all`), not one `await` at a time, so they share a batch. Reading Tutor computes stress lazily, only for spans near the viewport while a stress mode is on.
+
 ## Russian data conventions
 - The analyzer's lemmas are unstressed. Tense tags are `Prs`, `Pst`, and `Fut`.
 - Match tags as exact elements of a reading's tag array, not as substrings.
@@ -40,4 +42,5 @@ Each grammar topic in `docs/rltk/topics/` registers itself in global tables: `Fi
 - `scripts/preflight-offscreen-resources.sh` downloads the language models, which are not committed.
 - `scripts/package_files.py` lists exactly what goes into the store zip. `scripts/package_extension.sh` builds the zip and fails if anything the extension loads is missing. `build_zip.sh` wraps both for releases, but it contacts the Chrome Web Store, so don't run it end to end.
 - CI (`.github/workflows/playwright.yml`) runs the tests in shards inside a prebuilt container image on ghcr.io. The image is rebuilt only when its inputs change (`scripts/ci-image-tag.sh`). If you add a tool or dependency that the tests need, update `.github/ci/Dockerfile`.
+- Releases: bumping `version` in `src/manifest.json` on main makes `.github/workflows/release.yml` publish a GitHub release `v<version>` with the store zip. It is built from the committed files (it does not run `sync-explanations.sh`) and does not upload to the Chrome Web Store.
 - Run tests with `npm test`; see `tests/e2e/README.md`. Only one test run at a time: they share a server port.

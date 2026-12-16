@@ -105,4 +105,18 @@ test.describe('Offscreen WASM resources', () => {
     const generated = await send(page, { action: 'generate', input: 'книга+N+Fem+Inan+Sg+Gen' });
     expect(generated).toEqual({ success: true, data: ['книги'] });
   });
+
+  test('a batch generate answers each request in order, with null for one that fails', async ({ page, baseURL }) => {
+    await openOffscreen(page, baseURL);
+    const batch = await send(page, { action: 'generate', requests: [
+      { input: 'книга+N+Fem+Inan+Sg+Gen', mode: 'stress' },
+      { input: 'книга+N+Fem+Inan+Sg+Gen+<W:0.0>', mode: 'default' }, // weights are stripped
+      { input: 'кни́ги', mode: 'g2p' }, // loads g2p on demand
+      { input: null, mode: 'stress' }
+    ] });
+    expect(batch).toEqual({ success: true, data: [['кни́ги'], ['книги'], ["кн'и́г'и"], null] });
+    // The single-input form is unchanged.
+    expect(await send(page, { action: 'generate', input: 'книга+N+Fem+Inan+Sg+Gen', useStress: true }))
+      .toEqual({ success: true, data: ['кни́ги'] });
+  });
 });

@@ -32,25 +32,24 @@
         const stressMap = new Map(); // stressedForm -> list of readings {lemma, tags}
         const allReadings = [];
 
-        for (const r of cohort.rs) {
-            if (!r.ts) continue;
+        // Request every reading at once, so they share one generator batch.
+        const readings = cohort.rs.filter(r => r.ts);
+        const results = await Promise.all(readings.map(r => {
             const tags = Array.isArray(r.ts) ? r.ts.join('+') : r.ts;
-            const input = `${r.l}+${tags}`;
-            try {
-                const forms = await window.generateForms(input, true);
-                if (forms && forms.length > 0) {
-                    const stressedForm = forms[0];
-                    if (!stressMap.has(stressedForm)) {
-                        stressMap.set(stressedForm, []);
-                    }
-                    const readingInfo = { lemma: r.l, tags: Array.isArray(r.ts) ? r.ts : [r.ts] };
-                    stressMap.get(stressedForm).push(readingInfo);
-                    allReadings.push(readingInfo);
+            return window.generateForms(`${r.l}+${tags}`, true).catch(() => null);
+        }));
+        readings.forEach((r, i) => {
+            const forms = results[i];
+            if (forms && forms.length > 0) {
+                const stressedForm = forms[0];
+                if (!stressMap.has(stressedForm)) {
+                    stressMap.set(stressedForm, []);
                 }
-            } catch (e) {
-                console.error(e);
+                const readingInfo = { lemma: r.l, tags: Array.isArray(r.ts) ? r.ts : [r.ts] };
+                stressMap.get(stressedForm).push(readingInfo);
+                allReadings.push(readingInfo);
             }
-        }
+        });
 
         const uniqueForms = Array.from(stressMap.keys());
 

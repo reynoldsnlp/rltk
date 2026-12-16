@@ -218,4 +218,95 @@ test.describe('Reading Tutor stress select', () => {
     expect(result.afterToggleOff).toBe(0);
   });
 
+  // Records the generate requests the service worker forwards to the offscreen
+  // document for `sourceUrl` in self.__rltkTestGenerated (one array of inputs
+  // per message, or null for a single-input message). Returns a restore function.
+  async function recordGenerateRequests(serviceWorker, sourceUrl) {
+    await serviceWorker.evaluate((url) => {
+      const original = chrome.runtime.sendMessage;
+      self.__rltkTestGenerated = [];
+      self.__rltkTestRestore = () => { chrome.runtime.sendMessage = original; };
+      chrome.runtime.sendMessage = (message, ...rest) => {
+        if (message?.target === 'offscreen' && message.action === 'generate' && message.sourceUrl === url) {
+          self.__rltkTestGenerated.push(message.requests ? message.requests.map(r => `${r.mode}:${r.input}`) : null);
+        }
+        return original.call(chrome.runtime, message, ...rest);
+      };
+    }, sourceUrl);
+    return () => serviceWorker.evaluate(() => self.__rltkTestRestore());
+  }
+
+  const spanStress = (page, id) => page.evaluate((id) => Array.from(document.querySelectorAll(`#${id} .ʁ-reading-tutor`))
+    .map(s => [s.dataset.stressStatus || null, (s.textContent || '').includes('́')]), id);
+
+  test('stress is generated in batches, once per reading, only for spans near the viewport', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const fixtureUrl = `${testInfo.project.use.baseURL}/tests/fixtures/reading-tutor-long.html`;
+    const restore = await recordGenerateRequests(serviceWorker, fixtureUrl);
+    try {
+      await page.goto(fixtureUrl);
+      await page.bringToFront();
+      const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+      const sidePanelPage = await openReadingTutor(browserContext, extensionId, tabId);
+      await waitForReadingTutorSettled(page, sidePanelPage);
+      await expect(sidePanelPage.locator('#reading-tutor-stress')).toHaveValue('mark');
+
+      // Every span at the top settles; "читает книгу" is there twice.
+      await expect.poll(async () => (await spanStress(page, 'top')).every(([status]) => status && status !== 'loading'),
+        { timeout: 30000 }).toBe(true);
+      expect((await spanStress(page, 'top')).some(([status, accent]) => status === 'unambiguous' && accent)).toBe(true);
+
+      // The far-below text was observed with the top text, but isn't near the viewport.
+      expect((await spanStress(page, 'bottom')).every(([status]) => status === null)).toBe(true);
+      const generated = await serviceWorker.evaluate(() => self.__rltkTestGenerated);
+      expect(generated.length).toBeGreaterThan(0);
+      expect(generated).not.toContain(null); // batched, not one message per input
+      const inputs = generated.flat();
+      expect(new Set(inputs).size).toBe(inputs.length); // each reading generated once
+      expect(inputs.filter(i => i.startsWith('stress:читать+')).length).toBeGreaterThan(0);
+
+      // Scrolling to it brings its stress.
+      await page.evaluate(() => document.getElementById('bottom').scrollIntoView());
+      await expect.poll(async () => (await spanStress(page, 'bottom')).some(([status, accent]) => status === 'unambiguous' && accent),
+        { timeout: 30000 }).toBe(true);
+    } finally {
+      await restore();
+    }
+  });
+
+  test('No stress generates nothing until a stress mode is chosen', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const fixtureUrl = `${testInfo.project.use.baseURL}/tests/fixtures/reading-tutor-mutation.html`;
+    await page.goto(fixtureUrl);
+    await page.bringToFront();
+    const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
+    const sidePanelPage = await openReadingTutor(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    // The first analysis ran in Mark mode: let its stress requests finish, and
+    // No stress reach the page (accents gone), before recording.
+    await sidePanelPage.selectOption('#reading-tutor-stress', 'none');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
+      .every(s => s.dataset.stressStatus !== 'loading' && !(s.textContent || '').includes('́')),
+      null, { timeout: 30000 });
+
+    const restore = await recordGenerateRequests(serviceWorker, fixtureUrl);
+    try {
+      // Re-analyze with No stress: the new spans get no stress and ask for none.
+      await sidePanelPage.locator('#reading-tutor-refresh').click();
+      await waitForReadingTutorSettled(page, sidePanelPage);
+      const statuses = await page.evaluate(() => Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
+        .map(s => s.dataset.stressStatus || null));
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses.every(status => status === null)).toBe(true);
+      expect(await serviceWorker.evaluate(() => self.__rltkTestGenerated)).toEqual([]);
+
+      await sidePanelPage.selectOption('#reading-tutor-stress', 'mark');
+      await page.waitForFunction(
+        () => Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
+          .some(s => s.dataset.stressStatus === 'unambiguous' && (s.textContent || '').includes('́')),
+        { timeout: 30000 }
+      );
+    } finally {
+      await restore();
+    }
+  });
+
 });

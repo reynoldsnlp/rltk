@@ -125,10 +125,46 @@
         }
     }
 
+    /**
+     * Stress is computed lazily: only while a stress mode is on, and only for
+     * spans within about a screen of the viewport, so a long page doesn't wait
+     * on stress for text nobody has scrolled to.
+     */
+    const stressObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            stressObserver.unobserve(entry.target);
+            loadStress(entry.target);
+        }
+    }, { rootMargin: '100% 0px' });
+
+    // Watch a span until it nears the viewport, unless its stress is known or loading.
+    function observeStress(span) {
+        if (!span.dataset.stressStatus) stressObserver.observe(span);
+    }
+
+    async function loadStress(span) {
+        if (span.dataset.stressStatus) return;
+        span.dataset.stressStatus = 'loading';
+        const cohort = { rs: JSON.parse(span.getAttribute('data-readings') || '[]') };
+        const analysis = await window.rltkStress.analyzeStress(span.dataset.originalText, cohort);
+        span.dataset.stressStatus = analysis.status;
+        if (analysis.status === 'unambiguous') {
+            span.dataset.stressForm = analysis.form;
+        } else if (analysis.status === 'ambiguous') {
+            span.dataset.stressTooltip = window.rltkStress.createAmbiguousTooltip(analysis);
+        }
+        if (currentStressMode !== 'none') {
+            applyStressModeToSpan(span, currentStressMode);
+        }
+    }
+
     window.setReadingTutorStressMode = function(mode) {
         currentStressMode = mode || 'none';
+        if (currentStressMode === 'none') stressObserver.disconnect();
         document.querySelectorAll('.ʁ-reading-tutor').forEach(span => {
             applyStressModeToSpan(span, currentStressMode);
+            if (currentStressMode !== 'none') observeStress(span);
         });
     };
 
@@ -191,23 +227,8 @@
         span.setAttribute('data-readings', JSON.stringify(cohort.rs || []));
         span.setAttribute('data-removed-readings', JSON.stringify(cohort.removed || []));
 
-        // Pre-compute stress asynchronously and cache on span
         span.dataset.originalText = originalText;
-        span.dataset.stressStatus = 'loading';
-        if (window.rltkStress) {
-            (async () => {
-                const analysis = await window.rltkStress.analyzeStress(originalText, cohort);
-                span.dataset.stressStatus = analysis.status;
-                if (analysis.status === 'unambiguous') {
-                    span.dataset.stressForm = analysis.form;
-                } else if (analysis.status === 'ambiguous') {
-                    span.dataset.stressTooltip = window.rltkStress.createAmbiguousTooltip(analysis);
-                }
-                if (currentStressMode !== 'none') {
-                    applyStressModeToSpan(span, currentStressMode);
-                }
-            })();
-        }
+        if (currentStressMode !== 'none') observeStress(span);
 
         if (!clickable) return span;
 

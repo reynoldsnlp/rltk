@@ -1,0 +1,43 @@
+name: Release
+
+# On a push to main that changes the manifest, publish a GitHub release with
+# the store zip if this version has no release yet (i.e. the version was bumped).
+on:
+  push:
+    branches: [main]
+    paths: [src/manifest.json]
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: version
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('src/manifest.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "Release v$VERSION already exists; nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download models
+        if: steps.version.outputs.new == 'true'
+        run: ./scripts/preflight-offscreen-resources.sh --online
+
+      - name: Build zip
+        if: steps.version.outputs.new == 'true'
+        run: ./scripts/package_extension.sh "rltk-${{ steps.version.outputs.version }}.zip"
+
+      - name: Publish release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          V=${{ steps.version.outputs.version }}
+          gh release create "v$V" "rltk-$V.zip" --target "$GITHUB_SHA" --title "v$V" --generate-notes
