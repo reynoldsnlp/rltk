@@ -196,6 +196,10 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
   `Run` increments when each batched run starts (only the newest run publishes), so wait
   for it to change to know *your* run began. An aborted run reports `Completed=false`,
   `Aborted=true`.
+- **Batch order:** batches run nearest the viewport first (document order on a tie), so
+  a test that relies on which batch runs first or last must control the scroll position.
+  Scrolled to the top, the order is document order. `Processed` counts finished batches,
+  not a prefix.
 - **Page changed / needs re-analysis:** `#reading-tutor-refresh[data-dirty="true"]`.
 - **Reading-tutor spans:** `.ʁ-reading-tutor`. **Activity spans:** `.ʁ-noun-mc`,
   `.ʁ-click-green`, `.ʁ-stress`, `.ʁ-root-mc`, etc. Roots *color* fragments are

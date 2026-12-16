@@ -134,4 +134,60 @@ test.describe('Batch Processing for Long Pages', () => {
         expect(Number(progress.rltkBatchTotal)).toBeGreaterThan(1);
         expect(Number(progress.rltkBatchFailed)).toBe(0);
     });
+
+    test('analyzes the batch on screen first, then the rest', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+        const { fixtureUrl, tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
+        await page.bringToFront();
+        // Several ~10 KB batches: the first contains "Первый", the last "Последний".
+        // The last paragraph (its own batch) is taller than the viewport, so
+        // scrolled to the end, only the last batch is on screen.
+        await page.evaluate(() => {
+            const paragraph = (word, n = 100) => `<p>${`${word} тестовый текст. `.repeat(n)}</p>`;
+            document.getElementById('target').innerHTML =
+                paragraph('Первый') + paragraph('Это').repeat(13) + paragraph('Последний', 350);
+            window.scrollTo(0, document.body.scrollHeight);
+        });
+        expect(await page.evaluate(() => document.querySelector('#target p:last-child').getBoundingClientRect().top)).toBeLessThanOrEqual(0);
+
+        // Record the order in which the page's batches are sent for analysis.
+        await serviceWorker.evaluate((url) => {
+            const original = chrome.runtime.sendMessage;
+            self.__rltkTestAnalyzed = [];
+            self.__rltkTestRestore = () => { chrome.runtime.sendMessage = original; };
+            chrome.runtime.sendMessage = (message, ...rest) => {
+                if (message?.target === 'offscreen' && message.action === 'morph_analysis' && message.sourceUrl === url) {
+                    self.__rltkTestAnalyzed.push(message.text.includes('Первый') ? 'first'
+                        : message.text.includes('Последний') ? 'last' : 'middle');
+                }
+                return original.call(chrome.runtime, message, ...rest);
+            };
+        }, fixtureUrl);
+
+        try {
+            await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+            let progress;
+            await expect.poll(async () => {
+                progress = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+                return progress.rltkBatchCompleted;
+            }, { timeout: 60000 }).toBe('true');
+            expect(Number(progress.rltkBatchFailed)).toBe(0);
+
+            const analyzed = await serviceWorker.evaluate(() => self.__rltkTestAnalyzed);
+            expect(analyzed.length).toBe(Number(progress.rltkBatchTotal));
+            expect(analyzed.length).toBeGreaterThan(2);
+            expect(analyzed[0]).toBe('last');
+            expect(analyzed[analyzed.length - 1]).toBe('first'); // farthest from the screen
+
+            // Every word has its own global cohort index, and the whole page is annotated.
+            const { indices, unannotated } = await page.evaluate(() => ({
+                indices: Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
+                    .map(span => Array.from(span.classList).find(c => /^ʁ\d+$/.test(c))),
+                unannotated: Array.from(document.querySelectorAll('#target p')).filter(p => !p.querySelector('.ʁ-reading-tutor')).length
+            }));
+            expect(new Set(indices).size).toBe(indices.length);
+            expect(unannotated).toBe(0);
+        } finally {
+            await serviceWorker.evaluate(() => self.__rltkTestRestore());
+        }
+    });
 });

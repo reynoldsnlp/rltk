@@ -16,7 +16,7 @@
     // tell runs apart, and so a superseded run never overwrites a newer run's progress.
     let batchRunId = 0;
     let readingTutorBatchState = {
-        cohortCounts: [],
+        done: [],
         tokenCounts: [],
         totalBatches: 0
     };
@@ -539,6 +539,39 @@
         }
 
         return batches;
+    }
+
+    /**
+     * Batch i's cohorts are numbered from i * COHORT_INDEX_STRIDE, so indices are
+     * unique across batches whatever order they run in (a batch of ~10,000
+     * characters has far fewer cohorts).
+     */
+    const COHORT_INDEX_STRIDE = 1000000;
+
+    /**
+     * Index of the unfinished batch nearest the viewport (the first, on a tie),
+     * or -1 when all are done. Measured before each batch, so it follows scrolling.
+     */
+    function nextBatchIndex(batches, done) {
+        const nodeRect = (node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect();
+        };
+        let best = -1;
+        let bestDistance = Infinity;
+        batches.forEach((batch, i) => {
+            if (done[i]) return;
+            const map = batch.positionMap;
+            const top = nodeRect(map[0].node).top;
+            const bottom = nodeRect(map[map.length - 1].node).bottom;
+            const distance = Math.max(0, top - window.innerHeight, -bottom);
+            if (distance < bestDistance) {
+                best = i;
+                bestDistance = distance;
+            }
+        });
+        return best;
     }
 
     /**
@@ -1246,25 +1279,19 @@
                                 await activity.prepare();
                                 if (isEnhanceAborted(abortToken)) return reportAborted();
 
-                                window.RLTKUtils.TokenSelector.reset();
-
                                 const batches = extractTextInBatches(cyrillicRoot, rangeForUse);
                                 const nodeFilter = makeActivityNodeFilter(batches.flatMap(b => b.positionMap), activity, rangeForUse);
-                                if (!isReadingTutor || !resumeFromBatch) {
+                                if (!isReadingTutor || !resumeFromBatch || readingTutorBatchState.totalBatches !== batches.length) {
                                     readingTutorBatchState = {
-                                        cohortCounts: [],
-                                        tokenCounts: [],
-                                        totalBatches: batches.length
-                                    };
-                                    resumeFromBatch = 0;
-                                } else if (readingTutorBatchState.totalBatches !== batches.length) {
-                                    readingTutorBatchState = {
-                                        cohortCounts: [],
+                                        done: [],
                                         tokenCounts: [],
                                         totalBatches: batches.length
                                     };
                                     resumeFromBatch = 0;
                                 }
+                                // Batches finished (analyzed or failed) by this run or the one it resumes.
+                                const done = readingTutorBatchState.done;
+                                const tokenCounts = readingTutorBatchState.tokenCounts;
 
                                 const updateReadingTutorTokenCount = () => {
                                     if (!isReadingTutor) return;
@@ -1279,28 +1306,19 @@
                                 };
                                 updateBatchProgressAttributes(batchProgress);
 
-                                // Process batches sequentially with error recovery
-                                let cohortIndexOffset = 0;
-                                const cohortCounts = Array.isArray(readingTutorBatchState.cohortCounts)
-                                    ? readingTutorBatchState.cohortCounts
-                                    : [];
-                                const tokenCounts = Array.isArray(readingTutorBatchState.tokenCounts)
-                                    ? readingTutorBatchState.tokenCounts
-                                    : [];
-                                if (resumeFromBatch > 0 && cohortCounts.length >= resumeFromBatch) {
-                                    cohortIndexOffset = cohortCounts.slice(0, resumeFromBatch)
-                                        .reduce((sum, count) => sum + Number(count || 0), 0);
-                                }
-                                let successfulBatches = 0;
                                 let failedBatches = 0;
-                                // Move the global cohort index past a batch (an estimate when it
-                                // failed) and record the advance, so a resume continues after it.
-                                const advanceCohortIndex = (batchIndex, count) => {
-                                    cohortIndexOffset += count;
-                                    cohortCounts[batchIndex] = count;
+                                const finishBatch = (batchIndex, failed) => {
+                                    done[batchIndex] = true;
+                                    if (failed) failedBatches++;
+                                    batchProgress.failed = failedBatches;
+                                    batchProgress.processed = done.filter(Boolean).length;
+                                    updateBatchProgressAttributes(batchProgress);
                                 };
 
-                                for (let batchIndex = resumeFromBatch; batchIndex < batches.length; batchIndex++) {
+                                // Process batches one at a time, nearest the viewport first, with
+                                // error recovery. (Paragraphs are independent for CG, so order is free.)
+                                let batchIndex;
+                                while ((batchIndex = nextBatchIndex(batches, done)) !== -1) {
                                     if (isEnhanceAborted(abortToken)) break;
 
                                     // Test-only hook: slow each batch so timing-dependent flows (e.g.
@@ -1337,22 +1355,17 @@
                                             }
                                             try {
                                                 if (isEnhanceAborted(abortToken)) break;
-                                                const { cohortsProcessed, tokensHighlighted } = highlightBatch(batch, response.data, activity, nodeFilter, cohortIndexOffset);
-                                                advanceCohortIndex(batchIndex, cohortsProcessed);
+                                                // Batches run out of order, so exercise spacing restarts in each.
+                                                window.RLTKUtils.TokenSelector.reset();
+                                                const { tokensHighlighted } = highlightBatch(batch, response.data, activity, nodeFilter, batchIndex * COHORT_INDEX_STRIDE);
                                                 if (isReadingTutor) {
                                                     tokenCounts[batchIndex] = tokensHighlighted;
                                                     updateReadingTutorTokenCount();
                                                 }
-                                                successfulBatches++;
-                                                batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
-                                                updateBatchProgressAttributes(batchProgress);
+                                                finishBatch(batchIndex, false);
                                             } catch (highlightError) {
                                                 console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} highlight error:`, highlightError.message);
-                                                failedBatches++;
-                                                batchProgress.failed = failedBatches;
-                                                batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
-                                                updateBatchProgressAttributes(batchProgress);
-                                                advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
+                                                finishBatch(batchIndex, true);
                                             }
                                         } else {
                                             console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} analysis failed:`, response.error);
@@ -1362,33 +1375,19 @@
                                                 sourceUrl: window.location.href,
                                                 errorType: inferAnalysisIssueType(response.error)
                                             }, analysisIssueId);
-                                            failedBatches++;
-                                            batchProgress.failed = failedBatches;
-                                            batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
-                                            updateBatchProgressAttributes(batchProgress);
-                                            advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
+                                            finishBatch(batchIndex, true);
                                         }
                                     } catch (batchError) {
                                         console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} unexpected error:`, batchError.message);
-                                        failedBatches++;
-                                        batchProgress.failed = failedBatches;
-                                        batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
-                                        updateBatchProgressAttributes(batchProgress);
-                                        advanceCohortIndex(batchIndex, Math.floor(batch.text.length / 5));
+                                        finishBatch(batchIndex, true);
                                     }
 
                                 }
 
                                 const wasAborted = isEnhanceAborted(abortToken);
+                                updateReadingTutorTokenCount();
 
-                                if (isReadingTutor) {
-                                    readingTutorBatchState.cohortCounts = cohortCounts;
-                                    readingTutorBatchState.tokenCounts = tokenCounts;
-                                    readingTutorBatchState.totalBatches = batches.length;
-                                    updateReadingTutorTokenCount();
-                                }
-
-                                batchProgress.processed = resumeFromBatch + successfulBatches + failedBatches;
+                                batchProgress.processed = done.filter(Boolean).length;
                                 batchProgress.failed = failedBatches;
                                 // An aborted run (pause, tab switch, restore) is not "completed".
                                 batchProgress.completed = !wasAborted;
