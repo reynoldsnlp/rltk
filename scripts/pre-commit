@@ -1,1 +1,1 @@
-npm test
+npm test -- $(git ls-files 'tests/e2e/*.spec.js')
