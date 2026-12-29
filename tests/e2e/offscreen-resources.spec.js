@@ -21,7 +21,7 @@ function send(page, message) {
 }
 
 test.describe('Offscreen WASM resources', () => {
-  test.setTimeout(240000); // real model load (incl. the 396MB tokenizer)
+  test.setTimeout(240000); // real model load
 
   test('repeated analyses reuse one CG3 applicator and give identical output', async ({ page, baseURL }) => {
     await openOffscreen(page, baseURL);
@@ -49,9 +49,8 @@ test.describe('Offscreen WASM resources', () => {
     }
     expect(await send(page, { action: 'morph_analysis', text: SAMPLE })).toEqual(first);
 
-    // No temp files or MEMFS copies of the (already parsed) models are left behind.
+    // No temp files are left behind.
     expect(await page.evaluate(() => cg3.FS.readdir('/tmp'))).toEqual(['.', '..']);
-    expect(await page.evaluate(() => hfst.FS.readdir('/').filter(f => /\.(hfstol|pmhfst)$/.test(f)))).toEqual([]);
   });
 
   test('a CG3 memory trap does not corrupt later analyses', async ({ page, baseURL, context }) => {
@@ -72,7 +71,7 @@ test.describe('Offscreen WASM resources', () => {
     expect(big.success).toBe(true);
     expect(big.data.warnings).toBeUndefined();
     // Disambiguation keeps every cohort, in order (a trapped applicator replays stale input).
-    const tokens = await page.evaluate((text) => tokenizer.tokenize(text, tokenizeSettings)
+    const tokens = await page.evaluate((text) => tokenizer.format(text, 'giella-cg', tokenizeOptions)
       .split('\n').filter(line => /^"<.*>"$/.test(line)).map(line => line.slice(2, -2)), bigText);
     expect(tokens.length).toBeGreaterThan(0);
     expect(big.data.disambigArray.filter(c => c.w !== undefined).map(c => c.w)).toEqual(tokens);
@@ -81,6 +80,17 @@ test.describe('Offscreen WASM resources', () => {
     expect(await page.evaluate(() => cg3Applicator)).not.toBe(applicator); // it did trap
 
     expect(await send(page, { action: 'morph_analysis', text: SAMPLE })).toEqual(before);
+  });
+
+  test('generated forms keep libhfst\'s order, and g2p passes through what it cannot transcribe', async ({ page, baseURL }) => {
+    await openOffscreen(page, baseURL);
+    const generated = await send(page, { action: 'generate', requests: [
+      { input: 'мука+N+Fem+Inan+Sg+Acc', mode: 'stress' }, // two stresses of the same weight
+      { input: 'я́.', mode: 'g2p' },
+      { input: '2', mode: 'g2p' },
+    ] });
+    // The first form is the one libhfst listed first, which topics show.
+    expect(generated).toEqual({ success: true, data: [['муку́', 'му́ку'], ['йа́.'], ['2']] });
   });
 
   test('a failed model download surfaces its error, and the next request retries', async ({ page, baseURL }) => {

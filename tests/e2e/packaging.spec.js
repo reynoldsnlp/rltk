@@ -18,7 +18,7 @@ const packageList = () => run('python3', ['-c',
 
 const MODELS = [
   'analyser-gt-desc-L2.hfstol', 'disambiguator.cg3', 'g2p.hfstol',
-  'generator-gt-norm.accented.hfstol', 'generator-gt-norm.hfstol', 'tokeniser-disamb-gt-desc.pmhfst',
+  'generator-gt-norm.accented.hfstol', 'generator-gt-norm.hfstol',
 ].map(m => 'src/rltk/resources/models/' + m);
 
 test.describe('Store package', () => {

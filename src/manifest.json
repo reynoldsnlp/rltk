@@ -47,7 +47,7 @@
     {
       "resources": [
         "rltk/resources/models/*.hfstol",
-        "rltk/resources/models/*.pmhfst",
+        "rltk/resources/models/*.dhfst",
         "rltk/resources/models/*.cg3"
       ],
       "matches": [

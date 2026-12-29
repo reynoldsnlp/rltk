@@ -38,9 +38,6 @@ REQUIRED_HFSTOL=(
   "g2p.hfstol"
   "generator-gt-norm.accented.hfstol"
 )
-REQUIRED_PMHFST=(
-  "tokeniser-disamb-gt-desc.pmhfst"
-)
 REQUIRED_CG3=(
   "disambiguator.cg3"
 )
@@ -85,11 +82,6 @@ for file in "${REQUIRED_HFSTOL[@]}"; do
     missing+=("$file")
   fi
 done
-for file in "${REQUIRED_PMHFST[@]}"; do
-  if is_broken_or_missing "$RES_DIR/$file"; then
-    missing+=("$file")
-  fi
-done
 for file in "${REQUIRED_CG3[@]}"; do
   if is_broken_or_missing "$RES_DIR/$file"; then
     missing+=("$file")
@@ -125,17 +117,6 @@ if [ "$USE_LOCAL" -eq 1 ]; then
       fi
     fi
   done
-  for file in "${REQUIRED_PMHFST[@]}"; do
-    if [ "$FORCE" -eq 1 ] || is_broken_or_missing "$RES_DIR/$file"; then
-      src="$LANGRUS_PATH/tools/tokenisers/$file"
-      if [ -f "$src" ]; then
-        echo "Preflight: copying $file from LANGRUS_DIR."
-        copy_file "$src" "$RES_DIR/$file"
-      else
-        local_missing+=("$file")
-      fi
-    fi
-  done
   for file in "${REQUIRED_CG3[@]}"; do
     if [ "$FORCE" -eq 1 ] || is_broken_or_missing "$RES_DIR/$file"; then
       src="$LANGRUS_PATH/src/cg3/$file"
@@ -159,19 +140,9 @@ fi
 
 if [ "$USE_LOCAL" -eq 0 ] || [ "$ONLINE" -eq 1 ]; then
   HFSTOL_BASE_URL="https://pkg.pjj.cc/f/n/gs/giella-rus/usr/share/giella/rus"
-  PMHFST_BASE_URL="https://pkg.pjj.cc/f/n/gs/giella-rus/usr/share/giella/rus"
   CG3_URL="https://raw.githubusercontent.com/giellalt/lang-rus/refs/heads/main/src/cg3/disambiguator.cg3"
   BACKUP_BASE_URL="https://icall.byu.edu/lang-rus"
 
-  for file in "${REQUIRED_PMHFST[@]}"; do
-    if [ "$FORCE" -eq 1 ] || is_broken_or_missing "$RES_DIR/$file"; then
-      echo "Preflight: downloading $file."
-      if ! download_file "$PMHFST_BASE_URL/$file" "$RES_DIR/$file"; then
-        echo "Preflight: primary download failed for $file, trying backup."
-        download_file "$BACKUP_BASE_URL/$file" "$RES_DIR/$file"
-      fi
-    fi
-  done
   for file in "${REQUIRED_CG3[@]}"; do
     if [ "$FORCE" -eq 1 ] || is_broken_or_missing "$RES_DIR/$file"; then
       echo "Preflight: downloading $file."
@@ -194,11 +165,6 @@ fi
 
 final_missing=()
 for file in "${REQUIRED_HFSTOL[@]}"; do
-  if is_broken_or_missing "$RES_DIR/$file"; then
-    final_missing+=("$file")
-  fi
-done
-for file in "${REQUIRED_PMHFST[@]}"; do
   if is_broken_or_missing "$RES_DIR/$file"; then
     final_missing+=("$file")
   fi

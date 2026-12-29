@@ -128,7 +128,7 @@
 
         if (allDone) {
             // Debounce: only declare "ready" if it stays done. A still-downloading
-            // model (e.g. the 396 MB tokeniser) reports again and cancels this.
+            // model (e.g. the 148 MB L2 analyser) reports again and cancels this.
             modelsReady = true;
             statusEl.textContent = 'Language models ready — cached on this device.';
             if (barEl) barEl.classList.add('rltk-status-done');

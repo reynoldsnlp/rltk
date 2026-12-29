@@ -23,7 +23,6 @@ MODELS = [
     "g2p.hfstol",
     "generator-gt-norm.accented.hfstol",
     "generator-gt-norm.hfstol",
-    "tokeniser-disamb-gt-desc.pmhfst",
 ]
 
 

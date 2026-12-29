@@ -36,7 +36,7 @@ pages). Five specs instead test the **companion website** (`docs/index.html` +
 - `website-functional.spec.js` — one non-trivial end-to-end check (paste Russian
   → Analyze → the reading tutor annotates + stress-marks the text). Serves the
   **real** on-disk models from the same-origin test server (see
-  `website-helpers.js`); piping a 396 MB body through `route.fulfill` is far too
+  `website-helpers.js`); piping a 148 MB body through `route.fulfill` is far too
   slow, so it rewrites `web/config.js` to local `/rltk/resources/models/` paths.
 - `offscreen-resources.spec.js` — opens `rltk/offscreen.html` directly as a
   plain page (same shim, real local models) and sends messages to its handler
@@ -112,7 +112,7 @@ These shape every decision below (they apply to the extension suite):
   opens on screen and no Xvfb is needed. Set `HEADED=1` to watch the browser.
 - **Each Playwright worker runs its own persistent Chrome context** (worker-scoped
   `browserContext`/`extensionId`/`serviceWorker` fixtures in `fixtures.js`) that
-  loads **~570 MB of HFST/CG3 WASM models** in an offscreen document. The suite is
+  loads the HFST/CG3 WASM models (about 570 MB of renderer memory) in an offscreen document. The suite is
   therefore **memory-bound, not CPU-bound.**
 - **Analysis is genuinely slow on CI.** The single GitHub runner analyzes far
   slower than a dev machine; the 30 s Playwright default is too tight.
@@ -218,6 +218,18 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 ## Attempt log
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
+
+### 🔬 *"shows analyzed text and error details literally, not as HTML"* (`writing-tutor-l2`)
+Failed once in a full run (2026-12-29): `#writing-results` stayed empty for 5 s.
+It passed in the previous full run and 15/15 alone (`--repeat-each=5`). The test
+replaces the side panel's `analyze_l2` reply, so the offscreen models play no part.
+Not investigated.
+
+### ✅ *"Reading Tutor sub-tabs restore state correctly"*: expected the word libhfst didn't lose
+Failed every time after the switch from libhfst to hfst-rs: the side panel showed
+"Nouns", not the expected "MC". The fixture's text starts `\n    Nouns MC/…`, and
+libhfst's tokenizer returned `\n    Nouns ` as a blank, losing the word; hfst-rs
+tokenizes it. The test now expects the word it clicked.
 
 ### ✅ *"word analysis lemma groups add words to the export list"*: scroll only once there is something to scroll
 Failed once in a full run (2026-12-15) with `scrollTop` 0 in the sticky-navigation

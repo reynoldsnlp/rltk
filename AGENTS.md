@@ -15,15 +15,15 @@ This file orients agents to the project. When your change makes anything here in
 RLTK (Russian Language ToolKit) is a Chrome MV3 extension that also runs as a website (GitHub Pages, served from `docs/`) using the same code.
 
 - **Layout:** `docs/rltk/` holds the canonical shared code. `src/` is the extension root: `src/manifest.json`, plus `src/rltk/`, which is mostly relative symlinks into `docs/rltk/`. Only the extension-only files (`background.js`, `options/`) are real files there. Edit files in `docs/rltk/`, and when you add a top-level entry there, add a matching symlink in `src/rltk/`.
-- **No build step:** everything is plain scripts sharing globals. There are no ES modules or bundlers, and script order in the HTML and loader lists matters.
+- **No build step:** everything is plain scripts sharing globals. There are no ES modules or bundlers, and script order in the HTML and loader lists matters. The one exception is the vendored hfst-rs runtime (`resources/js/hfst-rs/`, ES modules), which `offscreen.js` loads with `import()`; `scripts/update-hfst-rs.sh` rebuilds it.
 - **Contexts:**
   - Service worker: `background.js`. It routes messages and injects content scripts.
   - Content scripts: injected into pages on demand. They enhance the page text, and the topics live here.
   - Side panel: `sidepanel.js` defines `RussianToolsSidePanel`. Feature files in `sidepanel/` add methods with `Object.assign(RussianToolsSidePanel.prototype, {...})` and are loaded by `sidepanel.html`.
-  - Offscreen document: `offscreen.js` runs the HFST analyzer/generator and the CG3 disambiguator as WASM.
+  - Offscreen document: `offscreen.js` runs the tokenizer, analyzer and generators with hfst-rs and the CG3 disambiguator with libcg3, both as WASM.
 - **Routing:** `utils/routes.js` is the single source for the content-script bundle (in injection order) and for which messages go to the offscreen document or the content script. Both `background.js` and the website load it.
 - **Messaging:** callers don't address the offscreen document directly. The background forwards offscreen actions there; it checks once that the document exists, and again (retrying once) only when a forward fails. Replies have the shape `{success, data}` (or `{success: false, error}`). A `morph_analysis` reply's `data.disambigArray` holds the ambiguous analysis when CG3 failed, which `data.warnings` then reports.
-- **Memory:** the offscreen document runs in the extension's shared renderer process with the service worker and side panel. Loading the models takes that process to about 2.0 GB at peak and 1.6 GB settled. Model files are large (the tokenizer is ~400 MB), so `offscreen.js` holds each file's bytes only once: they become the MEMFS file without a copy, and the file is deleted once parsed.
+- **Memory:** the offscreen document runs in the extension's shared renderer process with the service worker and side panel. Loading the models and analyzing a long page takes that process to about 570 MB (`perf-baseline.spec.js`). hfst-rs copies each model's bytes into its own memory, so `offscreen.js` keeps no reference to them once a model is read.
 - **Website:** `docs/web/chrome-shim.js` emulates the `chrome.*` APIs over a message bus between iframes. `web-loader.js` loads the shim first on the website and does nothing in the extension. `bootstrap.js` and `config.js` set up the page. A change to messaging, storage, or tabs usually needs to work in both the extension and the shim.
 
 ## Topics
@@ -42,7 +42,7 @@ In content scripts, generate forms with `window.generateForms` (in `content.js`)
 - Stress marks are U+0301 and U+0300. Stripping stress keeps ё, but `removeAccents` also folds ё to е.
 
 ## Scripts, packaging, and CI
-- `scripts/preflight-offscreen-resources.sh` downloads the language models, which are not committed.
+- `scripts/preflight-offscreen-resources.sh` downloads the language models, which are not committed. The exception is the tokenizer, a 13 MB DHFST file converted from GiellaLT's `.pmhfst`, which is committed; `scripts/update-hfst-rs.sh` regenerates it.
 - `scripts/package_files.py` lists exactly what goes into the store zip. `scripts/package_extension.sh` builds the zip and fails if anything the extension loads is missing. `build_zip.sh` wraps both for releases, but it contacts the Chrome Web Store, so don't run it end to end.
 - CI (`.github/workflows/playwright.yml`) runs the tests in shards inside a prebuilt container image on ghcr.io. The image is rebuilt only when its inputs change (`scripts/ci-image-tag.sh`). If you add a tool or dependency that the tests need, update `.github/ci/Dockerfile`.
 - Releases: bumping `version` in `src/manifest.json` on main makes `.github/workflows/release.yml` publish a GitHub release `v<version>` with the store zip. It is built from the committed files (it does not run `sync-explanations.sh`) and does not upload to the Chrome Web Store.

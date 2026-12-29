@@ -16,7 +16,7 @@ const MODELS_DIR = path.resolve(__dirname, '../../docs/rltk/resources/models');
 
 // Matches any model-candidate URL by basename, regardless of host (the published
 // extension, Giella, or the BYU backup all end in the same filename).
-const MODEL_RE = /\/([^/?#]+\.(?:hfstol|pmhfst|cg3))(?:[?#]|$)/;
+const MODEL_RE = /\/([^/?#]+\.(?:hfstol|dhfst|cg3))(?:[?#]|$)/;
 
 // The model basenames the website knows about, with the approximate sizes the
 // status UI shows (mirrors docs/web/config.js MODEL_SIZES).
@@ -25,7 +25,7 @@ const MODEL_SIZES = {
   'generator-gt-norm.accented.hfstol': 7 * 1024 * 1024,
   'g2p.hfstol': 4 * 1024 * 1024,
   'analyser-gt-desc-L2.hfstol': 148 * 1024 * 1024,
-  'tokeniser-disamb-gt-desc.pmhfst': 396 * 1024 * 1024,
+  'tokeniser-disamb-gt-desc.dhfst': 13 * 1024 * 1024,
   'disambiguator.cg3': 131 * 1024,
 };
 

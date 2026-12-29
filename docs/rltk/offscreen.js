@@ -10,17 +10,18 @@
  * 4. Generating word forms (inflection) and stress patterns.
  */
 
-let hfst = null;
+let hfst = null;  // the hfst-rs runtime (@divvun/hfst), loaded by initHfst()
 let cg3 = null;
 const cg3GrammarPath = '/disambiguator.cg3'; // wasm FS path for default CG3 grammar
 let cg3Grammar = 0; // compiled default CG3 grammar (0 = not loaded)
 let cg3Applicator = 0; // shared CG3 applicator for cg3Grammar (0 = not created)
-let tokenizer = null;  // Tokenizer for HFST (also provides morphological analysis)
+let tokenizer = null;  // DHFST tokenizer (also provides morphological analysis)
 let generator = null;
 let stressGenerator = null;
 let g2p = null;
 let l2Analyser = null;
-let tokenizeSettings;
+// Tokenizer output: GiellaCG cohorts with every reading and its weight.
+const tokenizeOptions = { printAll: true, printWeights: true, dedupe: true, hackUncompose: true };
 let initializationPromise = null; // Track initialization state
 
 function normalizeCohortArray(cohorts) {
@@ -161,7 +162,7 @@ function reportModelError(name, message) {
 }
 
 /**
- * Fetches a single URL's bytes. Models are large (the tokenizer is ~400 MB), so
+ * Fetches a single URL's bytes. Models are large (the L2 analyser is ~150 MB), so
  * the body is held only once: read whole when no progress is reported (the
  * extension), or streamed into one buffer sized from Content-Length, which grows
  * only if that size is missing or wrong.
@@ -256,45 +257,26 @@ async function loadModelBytes(path) {
     throw new Error(`Failed to load model ${name}: ${finalError.message}`);
 }
 
-// Emscripten locateFile for both WASM modules: load the .wasm from the extension.
-// (Each module gets its own config object: emscripten mutates the one it's given.)
+// Emscripten locateFile for the CG3 module: load the .wasm from the extension.
 function locateWasm(path, scriptDirectory) {
     return path.endsWith('.wasm') ? chrome.runtime.getURL('rltk/resources/js/' + path) : scriptDirectory + path;
 }
 
-/**
- * Fetches a model into the HFST virtual FS, passes its path to `parse`, and then
- * deletes the file: the parsed model lives in the WASM heap, so the file's bytes
- * would only waste memory (~400 MB for the tokenizer).
- */
-async function loadHfstModel(path, parse) {
-    const file = '/' + path.split('/').pop();
-    const bytes = await loadModelBytes(path);
-    // canOwn (the last argument): the file keeps these bytes instead of a copy.
-    // (writeFile's option for this has a minified name in this build.)
-    const stream = hfst.FS.open(file, 'w');
-    try {
-        hfst.FS.write(stream, bytes, 0, bytes.length, 0, true);
-    } finally {
-        hfst.FS.close(stream);
-    }
-    try {
-        return parse(file);
-    } finally {
-        hfst.FS.unlink(file);
-    }
+// hfst-rs copies a model's bytes into its own memory, so they are garbage once
+// read. Its optimised lookup is the fastest, but gives nothing for characters
+// outside the alphabet, which g2p passes through, so g2p uses `readTransducer`.
+async function loadTransducer(path, read = hfst.readOptimisedTransducer) {
+    return read(await loadModelBytes(path));
 }
 
-function loadTransducer(path) {
-    return loadHfstModel(path, (file) => {
-        const instream = new hfst.HfstInputStream(file);
-        const transducer = instream.read();
-        if (!instream.is_eof()) {
-            console.warn(`${path} contains more than one transducer. Only the first one is loaded.`);
-        }
-        instream.close();
-        return transducer;
-    });
+// Lookup results in libhfst's order, lightest first and then by output symbols,
+// so that the first of several forms stays the one libhfst gave first.
+function byWeightAndSymbols(a, b) {
+    if (a.weight !== b.weight) return a.weight - b.weight;
+    for (let i = 0; i < Math.min(a.symbols.length, b.symbols.length); i++) {
+        if (a.symbols[i] !== b.symbols[i]) return a.symbols[i] < b.symbols[i] ? -1 : 1;
+    }
+    return a.symbols.length - b.symbols.length;
 }
 
 /**
@@ -303,13 +285,10 @@ function loadTransducer(path) {
  */
 async function initHfst() {
     if (!hfst) {
-        hfst = await createHfstModule({ locateFile: locateWasm });
-        tokenizeSettings = hfst.getDefaultTokenizeSettings();
-        tokenizeSettings.output_format = 5;  // 5 = GIELLACG format which includes morphological analysis
-        tokenizeSettings.print_all = true;
-        tokenizeSettings.print_weights = true;
-        tokenizeSettings.dedupe = true;
-        tokenizeSettings.hack_uncompose = true;
+        // hfst-rs is ES modules; import() resolves the path against this script.
+        const module = await import('./resources/js/hfst-rs/index.js');
+        await module.init();
+        hfst = module;
     }
 
     // Load in parallel. g2p and the L2 analyser are intentionally excluded — they
@@ -318,8 +297,8 @@ async function initHfst() {
     const results = await Promise.allSettled([
         generator || loadTransducer("rltk/resources/models/generator-gt-norm.hfstol").then(t => { generator = t; }),
         stressGenerator || loadTransducer("rltk/resources/models/generator-gt-norm.accented.hfstol").then(t => { stressGenerator = t; }),
-        tokenizer || loadHfstModel("rltk/resources/models/tokeniser-disamb-gt-desc.pmhfst", (file) => {
-            tokenizer = hfst.createPmatchContainer(file);
+        tokenizer || loadModelBytes("rltk/resources/models/tokeniser-disamb-gt-desc.dhfst").then(bytes => {
+            tokenizer = hfst.readTokeniser(bytes);
         })
     ]);
     const failure = results.find(r => r.status === 'rejected');
@@ -334,7 +313,7 @@ async function ensureG2p() {
     if (g2pInitPromise) return g2pInitPromise;
     g2pInitPromise = (async () => {
         if (!hfst) await initWasmTools();
-        g2p = await loadTransducer("rltk/resources/models/g2p.hfstol");
+        g2p = await loadTransducer("rltk/resources/models/g2p.hfstol", hfst.readTransducer);
     })().catch((e) => { g2pInitPromise = null; throw e; });
     return g2pInitPromise;
 }
@@ -463,7 +442,7 @@ async function handleMorphAnalysisRequest(text, context = {}) {
 
     let ambigOutput;
     try {
-        ambigOutput = tokenizer.tokenize(text, tokenizeSettings);
+        ambigOutput = tokenizer.format(text, 'giella-cg', tokenizeOptions);
     } catch (error) {
         throw createWasmError('tokenization (HFST)', error, requestContext);
     }
@@ -528,7 +507,7 @@ function formatForCg3(token, analyses) {
     const seen = new Set();
 
     for (const analysis of analyses) {
-        const analysisString = analysis[0].join('');
+        const analysisString = analysis.output;
         // analysisString is like "lemma+Tag+Tag"
 
         // Simple heuristic: split by '+'
@@ -559,7 +538,7 @@ async function analyzeL2(text) {
     }
 
     // 1. Tokenize
-    const tokenizedOutput = tokenizer.tokenize(text, tokenizeSettings);
+    const tokenizedOutput = tokenizer.format(text, 'giella-cg', tokenizeOptions);
 
     // Parse tokens from GiellaCG output
     const tokens = [];
@@ -660,9 +639,9 @@ async function processTokenReadings(tokenText, readings) {
 
             let corrected = '???';
             try {
-                const correctionResults = generator.lookup(cleanAnalysisString);
-                if (correctionResults.length > 0) {
-                    corrected = correctionResults[0][0].join('');
+                const forms = generate(cleanAnalysisString);
+                if (forms.length > 0) {
+                    corrected = forms[0];
                 }
             } catch (e) {
                 console.error("Generation failed for", cleanAnalysisString);
@@ -698,7 +677,8 @@ function generate(input, mode = 'default') {
         throw new Error(`Generator for mode '${mode}' not initialized`);
     }
     // Strip weight tags from input
-    return transducer.lookup(input.replace(/\+<W:[^>]+>/g, '').trim()).map(result => result[0].join(''));
+    return transducer.lookup(input.replace(/\+<W:[^>]+>/g, '').trim())
+        .sort(byWeightAndSymbols).map(result => result.output);
 }
 
 /**

@@ -17,7 +17,7 @@ const SAMPLE = 'Студенты читают интересные книги в
 
 test.describe('Website functional smoke test', () => {
   test('annotates pasted Russian text end-to-end', async ({ page, baseURL }) => {
-    test.setTimeout(240000); // real model load (incl. the 396MB tokenizer)
+    test.setTimeout(240000); // real model load
 
     await serveLocalModels(page);
     await openWebsite(page, baseURL);

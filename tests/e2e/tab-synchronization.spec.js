@@ -39,9 +39,10 @@ test.describe('Tab Synchronization and State Restoration', () => {
     await expect(sidePanelPage.locator('.sub-tab-button[data-subtab="translations-and-tables"]')).toHaveClass(/active/);
 
     // 2. Select a word — click the first word
-    await page.evaluate(() => {
+    const word = await page.evaluate(() => {
         const el = document.querySelector('.ʁ-reading-tutor');
-        if (el) el.click();
+        el.click();
+        return el.textContent;
     });
 
     // Verify highlighted on page
@@ -49,7 +50,7 @@ test.describe('Tab Synchronization and State Restoration', () => {
 
     // Verify analysis in side panel
     await expect(sidePanelPage.locator('#reading-tutor-results')).not.toBeEmpty();
-    await expect(sidePanelPage.locator('#reading-tutor-results')).toContainText('MC');
+    await expect(sidePanelPage.locator('#reading-tutor-results')).toContainText(word);
 
     // 3. Switch to Grammar Highlighter
     await sidePanelPage.click('.sub-tab-button[data-subtab="grammar-highlighter"]');
