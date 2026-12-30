@@ -21,6 +21,7 @@ const server = http.createServer((req, res) => {
         case '.wasm': contentType = 'application/wasm'; break;
         case '.png': contentType = 'image/png'; break;
         case '.jpg': contentType = 'image/jpg'; break;
+        case '.txt': contentType = 'text/plain; charset=utf-8'; break;
     }
 
     fs.readFile(filePath, (error, content) => {

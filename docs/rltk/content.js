@@ -673,6 +673,7 @@
     function buildTokenPositions(cohortArray, plainText, positionMap, activity, nodeFilter, cohortIndexOffset = 0) {
         const tokenPositions = [];
         let currentOffset = 0;
+        let mapIndex = 0; // cohorts only move forward through positionMap
 
         for (let i = 0; i < cohortArray.length; i++) {
             const cohort = cohortArray[i];
@@ -689,8 +690,9 @@
             const cohortEnd = currentOffset + cohortToken.length;
 
             if (nodeFilter) {
-                const coveringMap = positionMap.find(m => cohortStart >= m.plainTextStart && cohortStart < m.plainTextEnd);
-                if (coveringMap && !nodeFilter(coveringMap.node)) {
+                while (mapIndex < positionMap.length && positionMap[mapIndex].plainTextEnd <= cohortStart) mapIndex++;
+                const coveringMap = positionMap[mapIndex];
+                if (coveringMap && coveringMap.plainTextStart <= cohortStart && !nodeFilter(coveringMap.node)) {
                     currentOffset = cohortEnd;
                     continue;
                 }
@@ -827,11 +829,14 @@
     function applyHighlightingWithPositions(tokenPositions, positionMap, activity) {
         // Group tokens by the text nodes they span
         const nodeModifications = new Map(); // node -> array of modifications
+        let mapIndex = 0; // tokens are in text order, so only move forward
 
         for (const token of tokenPositions) {
-            const affectedMappings = positionMap.filter(mapping =>
-                mapping.plainTextStart < token.end && mapping.plainTextEnd > token.start
-            );
+            while (mapIndex < positionMap.length && positionMap[mapIndex].plainTextEnd <= token.start) mapIndex++;
+            const affectedMappings = [];
+            for (let j = mapIndex; j < positionMap.length && positionMap[j].plainTextStart < token.end; j++) {
+                affectedMappings.push(positionMap[j]);
+            }
 
             // A single token can span multiple text nodes when a site wraps each
             // character (or word part) in its own element. In that case each
@@ -1174,8 +1179,9 @@
                         sendResponse({ success: true, hash: lastEnhancementTextHash });
                         break;
                     }
-                    const text = extractTextWithPositionMapping(document.body, null).plainText;
-                    const hash = computeTextHash(text || '');
+                    // Hashed the same way as at enhancement.
+                    const text = extractTextInBatches(findCyrillicLCA(document.body), null).map(batch => batch.text).join('');
+                    const hash = computeTextHash(text);
                     sendResponse({ success: true, hash: hash });
                 } catch (e) {
                     sendResponse({ success: false, error: e.message });
@@ -1221,14 +1227,15 @@
                     // Find the lowest common ancestor of all Cyrillic text to reduce processing scope
                     const cyrillicRoot = rangeForUse ? document.body : findCyrillicLCA(document.body);
 
-                    // Extract plain text first to determine if we need batching
-                    const bodyText = extractTextWithPositionMapping(cyrillicRoot, rangeForUse).plainText;
+                    // One walk gives the batches, the text hash, and whether to batch.
+                    const batches = extractTextInBatches(cyrillicRoot, rangeForUse);
+                    const bodyText = batches.map(batch => batch.text).join('');
                     const isReadingTutor = selections && selections.topic === 'reading-tutor';
                     if (!selectionOnly) {
-                        lastEnhancementTextHash = computeTextHash(bodyText || '');
+                        lastEnhancementTextHash = computeTextHash(bodyText);
                     }
                     if (isReadingTutor) {
-                        readingTutorMetadata.restoreHash = computeTextHash(bodyText || '');
+                        readingTutorMetadata.restoreHash = computeTextHash(bodyText);
                         readingTutorMetadata.tokenCount = 0;
                         readingTutorMetadata.totalBatches = 0;
                         readingTutorMetadata.processedBatches = 0;
@@ -1281,7 +1288,6 @@
                                 await activity.prepare();
                                 if (isEnhanceAborted(abortToken)) return reportAborted();
 
-                                const batches = extractTextInBatches(cyrillicRoot, rangeForUse);
                                 const nodeFilter = makeActivityNodeFilter(batches.flatMap(b => b.positionMap), activity, rangeForUse);
                                 if (!isReadingTutor || !resumeFromBatch || readingTutorBatchState.totalBatches !== batches.length) {
                                     readingTutorBatchState = {

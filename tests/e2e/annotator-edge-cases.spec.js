@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { waitForFixtureTabId, waitForSidePanelReady, waitForReadingTutorSettled } = require('./test-helpers');
+const { waitForFixtureTabId, waitForSidePanelReady, waitForReadingTutorSettled, openFixture, openSidePanel, startActivity } = require('./test-helpers');
 
 // Reading Tutor annotates the whole page, so it's the strictest check for which
 // DOM arrangements the annotator must skip or normalize.
@@ -74,5 +74,19 @@ test.describe('Annotator edge cases', () => {
     );
     expect(cleaned).toContain('часто');
     expect(cleaned).toContain('свежие');
+  });
+
+  test('a page without Cyrillic text enhances without an error', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'annotator-edge-cases.html');
+    await page.evaluate(() => { document.body.innerHTML = '<p>Only English text here.</p>'; });
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+    const dialogs = [];
+    sidePanelPage.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss(); });
+
+    await startActivity(sidePanelPage, 'nouns', 'mc');
+
+    await expect(sidePanelPage.locator('#restore-button')).toBeEnabled({ timeout: 30000 });
+    expect(dialogs).toEqual([]);
+    expect(await page.locator('.ʁ').count()).toBe(0);
   });
 });
