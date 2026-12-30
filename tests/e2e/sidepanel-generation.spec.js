@@ -88,6 +88,40 @@ test.describe('Side panel generation', () => {
     expect(unknownRows).not.toContain('Comparative');
   });
 
+  test('a verb paradigm requests its forms in a few batch messages', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    test.setTimeout(90000);
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
+
+    // Count the panel's generate messages and the forms they ask for.
+    await sidePanelPage.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      window.__generates = [];
+      chrome.runtime.sendMessage = (message, ...rest) => {
+        if (message?.action === 'generate') window.__generates.push(message.requests ? message.requests.length : 1);
+        return send(message, ...rest);
+      };
+    });
+    // A single lemma group auto-expands its paradigm.
+    await selectCohort(serviceWorker, { w: 'делать', rs: [{ l: 'делать', ts: ['V', 'Impf', 'TV', 'Inf'] }] });
+    let snapshot = null;
+    await expect.poll(() => sidePanelPage.evaluate(() => {
+      const group = document.querySelector('.lemma-group');
+      if (!group || !group.querySelector('.paradigm-table')) return false;
+      return { text: group.textContent.replace(/́/g, ''), generates: window.__generates };
+    }).then(r => (snapshot = r)), { timeout: 60000 }).toBeTruthy();
+
+    expect(snapshot.text).toContain('делаю');
+    expect(snapshot.text).toContain('делали');
+    // About 40 forms (active and passive), some with fallbacks; one message per
+    // round of fallbacks, not per form.
+    const forms = snapshot.generates.reduce((sum, n) => sum + n, 0);
+    expect(forms).toBeGreaterThan(30);
+    expect(snapshot.generates.length).toBeLessThanOrEqual(6);
+  });
+
   test('pronoun paradigms label the prepositional case "Prep", like other tables', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     test.setTimeout(90000);
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');

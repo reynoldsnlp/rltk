@@ -219,6 +219,17 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ *"resuming after a failed batch does not reuse cohort indices"*: batches changed once the page was annotated (product bug)
+Failed every time after batches shrank from ~10 KB to ~2 KB (2026-12-30): one
+batch's 400 words got the same cohort indices twice. Resume keeps finished batches
+by index, so it needs the resumed run to split the page the same way. It didn't:
+a batch ended when adding the *next text node* would pass the threshold, and
+annotating a paragraph turns its one text node into hundreds of spans, so the
+first node of the next paragraph became tiny and two paragraphs merged. At 10 KB
+the test passed only because just the last batch was left. Fix: batches end at the
+first block boundary once they reach the threshold (or, inside one huge block, at
+a `<br>` past twice it), which doesn't depend on node boundaries.
+
 ### 🔬 *"shows analyzed text and error details literally, not as HTML"* (`writing-tutor-l2`)
 Failed once in a full run (2026-12-29): `#writing-results` stayed empty for 5 s.
 It passed in the previous full run and 15/15 alone (`--repeat-each=5`). The test

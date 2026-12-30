@@ -1,5 +1,33 @@
 'use strict';
 // Paradigm tables (generateParadigm). Extends RussianToolsSidePanel (sidepanel.js).
+
+// Generate requests made in the same task go to the offscreen document as one
+// batch message. Resolves to the reply for one request: {success, data}.
+let pendingParadigmRequests = [];
+function requestParadigmForm(input, useStress) {
+    return new Promise(resolve => {
+        if (!pendingParadigmRequests.length) queueMicrotask(sendParadigmRequests);
+        pendingParadigmRequests.push({ input, mode: useStress ? 'stress' : 'default', resolve });
+    });
+}
+async function sendParadigmRequests() {
+    const requests = pendingParadigmRequests;
+    pendingParadigmRequests = [];
+    let response;
+    try {
+        response = await chrome.runtime.sendMessage({
+            action: 'generate',
+            requests: requests.map(({ input, mode }) => ({ input, mode }))
+        });
+    } catch (e) {
+        response = null;
+    }
+    requests.forEach((request, i) => {
+        const forms = response?.success ? response.data[i] : null;
+        request.resolve(forms ? { success: true, data: forms } : { success: false, data: [] });
+    });
+}
+
 Object.assign(RussianToolsSidePanel.prototype, {
     async generateParadigm(lemma, pos, tags, currentReadings = [], surfaceForm = null) {
         let hasPassive = false;
@@ -27,8 +55,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         const cases = ['Nom', 'Acc', 'Gen', 'Loc', 'Dat', 'Ins'];
         // Rows of a Masc/Neut/Fem/Plural case table (adjectives, adjectival numerals).
         const adjectiveCaseRows = async (stem, accOptions) => {
-            let rows = '';
-            for (const c of cases) {
+            const rows = await Promise.all(cases.map(async (c) => {
                 let forms;
                 if (c === 'Acc') {
                     const inputs = [
@@ -50,9 +77,9 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     ];
                     forms = await Promise.all(inputs.map(input => generateForm(input)));
                 }
-                rows += `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
-            }
-            return rows;
+                return `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
+            }));
+            return rows.join('');
         };
 
         const posTags = ['N', 'V', 'A', 'Adj', 'Pron', 'Num', 'Det'];
@@ -80,11 +107,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             const input = `${lemma}+${readingTags.join('+')}`;
 
             try {
-                const response = await chrome.runtime.sendMessage({
-                    action: 'generate',
-                    input,
-                    useStress: true
-                });
+                const response = await requestParadigmForm(input, true);
 
                 if (response.success && response.data && response.data.length > 0) {
                     const stressed = response.data[0];
@@ -168,24 +191,9 @@ Object.assign(RussianToolsSidePanel.prototype, {
             const requireSurfaceMatch = options.requireSurfaceMatch === true;
             let unlikely = input.includes('+Fac');
             try {
-                const sendGenerateRequest = async (requestInput, useStress) => {
-                    // Await the real response. The offscreen document handshakes
-                    // every generate behind initWasmTools(), so a response always
-                    // arrives (success or error) — a previous fixed 5s race here
-                    // silently returned empty data when a cold WASM load ran long,
-                    // producing missing paradigm forms. Only fall back to empty on
-                    // an actual messaging failure.
-                    try {
-                        const response = await chrome.runtime.sendMessage({
-                            action: 'generate',
-                            input: requestInput,
-                            useStress
-                        });
-                        return response || { success: false, data: [] };
-                    } catch (e) {
-                        return { success: false, data: [] };
-                    }
-                };
+                // Await the real response: the offscreen document answers every
+                // generate once its models are loaded, however long that takes.
+                const sendGenerateRequest = requestParadigmForm;
 
                 // First attempt
                 let response = await sendGenerateRequest(input, true);
@@ -276,20 +284,18 @@ Object.assign(RussianToolsSidePanel.prototype, {
         };
 
         const generateVerbForm = async (input) => {
-            const activeHtml = await generateForm(input);
-
             let passiveInput;
             if (input.includes('+PrsAct')) {
                 passiveInput = input.replace('+PrsAct', '+PrsAct+Pass');
             } else if (input.includes('+PstAct')) {
                 passiveInput = input.replace('+PstAct', '+PstAct+Pass');
             } else if (input.includes('+PrsPss') || input.includes('+PstPss')) {
-                return activeHtml;
+                return generateForm(input);
             } else {
                 passiveInput = input + '+Pass';
             }
 
-            let passiveHtml = await generateForm(passiveInput);
+            let [activeHtml, passiveHtml] = await Promise.all([generateForm(input), generateForm(passiveInput)]);
 
             if (!passiveHtml.includes('—')) {
                  hasPassive = true;
@@ -317,31 +323,21 @@ Object.assign(RussianToolsSidePanel.prototype, {
             }
             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Singular</th><th>Plural</th></tr></thead><tbody>';
 
-            for (const c of cases) {
-                const sgInput = `${lemma}${baseTags}+Sg+${c}`;
-                const plInput = `${lemma}${baseTags}+Pl+${c}`;
-
-                let [sgForm, plForm] = await Promise.all([generateForm(sgInput), generateForm(plInput)]);
-
-                if (c === 'Loc') {
-                    const loc2Input = `${lemma}${baseTags}+Sg+Loc2`;
-                    const loc2Form = await generateForm(loc2Input);
-                    if (!loc2Form.includes('—') && !loc2Form.includes('impossible')) {
-                         sgForm += `<br><span class="secondary-form" title="Used after в or на when expressing location.">(Locative = ${loc2Form})</span>`;
-                    }
+            // A secondary singular form (Loc2 after Loc, Voc after Nom) is shown when it exists.
+            const secondary = { Loc: ['Loc2', 'Locative', 'Used after в or на when expressing location.'], Nom: ['Voc', 'Vocative', "Used to call someone's name."] };
+            const rows = await Promise.all(cases.map(async (c) => {
+                const extra = secondary[c];
+                let [sgForm, plForm, extraForm] = await Promise.all([
+                    generateForm(`${lemma}${baseTags}+Sg+${c}`),
+                    generateForm(`${lemma}${baseTags}+Pl+${c}`),
+                    extra ? generateForm(`${lemma}${baseTags}+Sg+${extra[0]}`) : null
+                ]);
+                if (extra && !extraForm.includes('—') && !extraForm.includes('impossible')) {
+                    sgForm += `<br><span class="secondary-form" title="${extra[2]}">(${extra[1]} = ${extraForm})</span>`;
                 }
-
-                if (c === 'Nom') {
-                    const vocInput = `${lemma}${baseTags}+Sg+Voc`;
-                    const vocForm = await generateForm(vocInput);
-                    if (!vocForm.includes('—') && !vocForm.includes('impossible')) {
-                         sgForm += `<br><span class="secondary-form" title="Used to call someone's name.">(Vocative = ${vocForm})</span>`;
-                    }
-                }
-
-                html += `<tr><td>${caseLabelHtml(c)}</td><td>${sgForm}</td><td>${plForm}</td></tr>`;
-            }
-            html += '</tbody></table>';
+                return `<tr><td>${caseLabelHtml(c)}</td><td>${sgForm}</td><td>${plForm}</td></tr>`;
+            }));
+            html += rows.join('') + '</tbody></table>';
 
         } else if (pos === 'A' || pos === 'Adj' || pos === 'Det') {
             // Adjective Paradigm (and Determiners)
@@ -351,29 +347,24 @@ Object.assign(RussianToolsSidePanel.prototype, {
             const baseTags = baseTagsList.length > 0 ? '+' + baseTagsList.join('+') : '';
 
             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th><th>Plural</th></tr></thead><tbody>';
-            html += await adjectiveCaseRows(`${lemma}${baseTags}`, { suppressSurfaceVariant: true, requireSurfaceMatch: true });
-
-            // Short forms (Pred)
-            if (pos !== 'Det') {
-                const shortInputs = [
-                    `${lemma}${baseTags}+Msc+Sg+Pred`,
-                    `${lemma}${baseTags}+Neu+Sg+Pred`,
-                    `${lemma}${baseTags}+Fem+Sg+Pred`,
-                    `${lemma}${baseTags}+MFN+Pl+Pred`
-                ];
-                const shortForms = await Promise.all(shortInputs.map(input => generateForm(input)));
-                if (shortForms.some(f => !f.includes('—'))) {
-                    html += `<tr><td>${caseLabelHtml('Short')}</td><td>${shortForms[0]}</td><td>${shortForms[1]}</td><td>${shortForms[2]}</td><td>${shortForms[3]}</td></tr>`;
-                }
+            // Short forms (Pred) and the comparative, except for determiners.
+            const shortInputs = pos === 'Det' ? [] : [
+                `${lemma}${baseTags}+Msc+Sg+Pred`,
+                `${lemma}${baseTags}+Neu+Sg+Pred`,
+                `${lemma}${baseTags}+Fem+Sg+Pred`,
+                `${lemma}${baseTags}+MFN+Pl+Pred`
+            ];
+            const [caseRows, shortForms, compForm] = await Promise.all([
+                adjectiveCaseRows(`${lemma}${baseTags}`, { suppressSurfaceVariant: true, requireSurfaceMatch: true }),
+                Promise.all(shortInputs.map(input => generateForm(input))),
+                pos === 'Det' ? null : generateForm(`${lemma}${baseTags}+Cmpar+Pred`)
+            ]);
+            html += caseRows;
+            if (shortForms.some(f => !f.includes('—'))) {
+                html += `<tr><td>${caseLabelHtml('Short')}</td><td>${shortForms[0]}</td><td>${shortForms[1]}</td><td>${shortForms[2]}</td><td>${shortForms[3]}</td></tr>`;
             }
-
-            // Comparative
-            if (pos !== 'Det') {
-                const compInput = `${lemma}${baseTags}+Cmpar+Pred`;
-                const compForm = await generateForm(compInput);
-                if (!compForm.includes('—') && !compForm.includes('impossible')) {
-                    html += `<tr><td>Comparative</td><td colspan="4" style="text-align: center;">${compForm}</td></tr>`;
-                }
+            if (compForm && !compForm.includes('—') && !compForm.includes('impossible')) {
+                html += `<tr><td>Comparative</td><td colspan="4" style="text-align: center;">${compForm}</td></tr>`;
             }
 
             html += '</tbody></table>';
@@ -416,15 +407,15 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 };
 
                 html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Masc</th><th>Neut</th><th>Fem</th></tr></thead><tbody>';
-                for (const c of cases) {
+                const rows = await Promise.all(cases.map(async (c) => {
                     const forms = await Promise.all(['Msc', 'Neu', 'Fem'].map(async (gender) => {
                         const inputs = genderInputs(gender, c);
                         const options = { suppressSurfaceVariant: inputs.length > 1, requireSurfaceMatch: inputs.length > 1 };
                         return joinForms(await Promise.all(inputs.map(input => generateForm(input, options))));
                     }));
-                    html += `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
-                }
-                html += '</tbody></table>';
+                    return `<tr><td>${caseLabelHtml(c)}</td><td>${forms.join('</td><td>')}</td></tr>`;
+                }));
+                html += rows.join('') + '</tbody></table>';
             } else {
                 html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Form</th></tr></thead><tbody>';
 
@@ -433,12 +424,11 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 const defaultGenderTag = hasGenderTag ? '' : '+MFN';
                 const defaultAnimacyTag = hasAnimacyTag ? '' : '+AnIn';
 
-                for (const c of cases) {
-                    const input = `${lemmaBase}${baseTags}${defaultGenderTag}${defaultAnimacyTag}+${c}`;
-                    const form = await generateForm(input);
-                    html += `<tr><td>${caseLabelHtml(c)}</td><td>${form}</td></tr>`;
-                }
-
+                const forms = await Promise.all(cases.map(c =>
+                    generateForm(`${lemmaBase}${baseTags}${defaultGenderTag}${defaultAnimacyTag}+${c}`)));
+                cases.forEach((c, i) => {
+                    html += `<tr><td>${caseLabelHtml(c)}</td><td>${forms[i]}</td></tr>`;
+                });
                 html += '</tbody></table>';
             }
 
@@ -469,85 +459,60 @@ Object.assign(RussianToolsSidePanel.prototype, {
             const tense = aspect === 'Perf' ? 'Fut' : 'Prs';
             const tenseLabel = aspect === 'Perf' ? 'Future' : 'Present';
 
+            // Every form at once, so their generate requests share a batch.
+            const stem = `${lemma}${baseTags}`;
+            const inputs = {
+                sg1: `+${tense}+Sg1`, sg2: `+${tense}+Sg2`, sg3: `+${tense}+Sg3`,
+                pl1: `+${tense}+Pl1`, pl2: `+${tense}+Pl2`, pl3: `+${tense}+Pl3`,
+                pstMsc: '+Pst+Msc+Sg', pstFem: '+Pst+Fem+Sg', pstNeu: '+Pst+Neu+Sg', pstPl: '+Pst+MFN+Pl',
+                impSg: '+Imp+Sg2', impPl: '+Imp+Pl2', inf: '+Inf',
+                prsAct: '+PrsAct+Msc+AnIn+Sg+Nom', pstAct: '+PstAct+Msc+AnIn+Sg+Nom',
+                prsPss: '+PrsPss+Msc+AnIn+Sg+Nom', pstPss: '+PstPss+Msc+AnIn+Sg+Nom',
+                prsAdv: '+PrsAct+Adv', pstAdv: '+PstAct+Adv'
+            };
+            const keys = Object.keys(inputs);
+            const results = await Promise.all(keys.map(key => generateVerbForm(stem + inputs[key])));
+            const f = Object.fromEntries(keys.map((key, i) => [key, results[i]]));
+
             html += `<h4>${tenseLabel}</h4>`;
             html += '<table class="paradigm-table"><thead><tr><th>Person</th><th>Singular</th><th>Plural</th></tr></thead><tbody>';
-
-            const persons = [1, 2, 3];
-            for (const p of persons) {
-                const sgInput = `${lemma}${baseTags}+${tense}+Sg${p}`;
-                const plInput = `${lemma}${baseTags}+${tense}+Pl${p}`;
-                const [sgForm, plForm] = await Promise.all([generateVerbForm(sgInput), generateVerbForm(plInput)]);
-                html += `<tr><td>${p}</td><td>${sgForm}</td><td>${plForm}</td></tr>`;
+            for (const p of [1, 2, 3]) {
+                html += `<tr><td>${p}</td><td>${f[`sg${p}`]}</td><td>${f[`pl${p}`]}</td></tr>`;
             }
             html += '</tbody></table>';
 
-            // Past
+            // Past (the plural is the same for all genders)
             html += `<h4>Past</h4>`;
             html += '<table class="paradigm-table"><thead><tr><th>Gender/Number</th><th>Form</th></tr></thead><tbody>';
-
-            const pastInputs = [
-                { label: 'Masc', input: `${lemma}${baseTags}+Pst+Msc+Sg` },
-                { label: 'Fem', input: `${lemma}${baseTags}+Pst+Fem+Sg` },
-                { label: 'Neut', input: `${lemma}${baseTags}+Pst+Neu+Sg` }
-            ];
-
-            for (const item of pastInputs) {
-                const form = await generateVerbForm(item.input);
-                html += `<tr><td>${item.label}</td><td>${form}</td></tr>`;
-            }
-
-            // Plural is the same for all genders in Past
-            const plInput = `${lemma}${baseTags}+Pst+MFN+Pl`;
-            const plForm = await generateVerbForm(plInput);
-            html += `<tr><td>Plural</td><td>${plForm}</td></tr>`;
-
+            html += `<tr><td>Masc</td><td>${f.pstMsc}</td></tr>`;
+            html += `<tr><td>Fem</td><td>${f.pstFem}</td></tr>`;
+            html += `<tr><td>Neut</td><td>${f.pstNeu}</td></tr>`;
+            html += `<tr><td>Plural</td><td>${f.pstPl}</td></tr>`;
             html += '</tbody></table>';
 
-            // Imperative
             html += `<h4>Imperative</h4>`;
             html += '<table class="paradigm-table"><thead><tr><th>Number</th><th>Form</th></tr></thead><tbody>';
-            const impSg = await generateVerbForm(`${lemma}${baseTags}+Imp+Sg2`);
-            const impPl = await generateVerbForm(`${lemma}${baseTags}+Imp+Pl2`);
-            html += `<tr><td>Sg (2nd)</td><td>${impSg}</td></tr>`;
-            html += `<tr><td>Pl (2nd)</td><td>${impPl}</td></tr>`;
+            html += `<tr><td>Sg (2nd)</td><td>${f.impSg}</td></tr>`;
+            html += `<tr><td>Pl (2nd)</td><td>${f.impPl}</td></tr>`;
             html += '</tbody></table>';
 
-            // Infinitive
-            const inf = await generateVerbForm(`${lemma}${baseTags}+Inf`);
-            html += `<p><strong>Infinitive:</strong> ${inf}</p>`;
+            html += `<p><strong>Infinitive:</strong> ${f.inf}</p>`;
 
-            // Participles and Verbal Adverbs
             html += `<h4>Participles & Gerunds</h4>`;
             html += '<table class="paradigm-table"><thead><tr><th>Type</th><th>Present</th><th>Past</th></tr></thead><tbody>';
-
-            // Active Participle
-            const prsActPartInput = `${lemma}${baseTags}+PrsAct+Msc+AnIn+Sg+Nom`;
-            const pstActPartInput = `${lemma}${baseTags}+PstAct+Msc+AnIn+Sg+Nom`;
-            const [prsActPart, pstActPart] = await Promise.all([generateVerbForm(prsActPartInput), generateVerbForm(pstActPartInput)]);
-            html += `<tr><td>Active Participle</td><td>${prsActPart}</td><td>${pstActPart}</td></tr>`;
-
-            // Passive Participle
-            const prsPssPartInput = `${lemma}${baseTags}+PrsPss+Msc+AnIn+Sg+Nom`;
-            const pstPssPartInput = `${lemma}${baseTags}+PstPss+Msc+AnIn+Sg+Nom`;
-            const [prsPssPart, pstPssPart] = await Promise.all([generateVerbForm(prsPssPartInput), generateVerbForm(pstPssPartInput)]);
-            html += `<tr><td>Passive Participle</td><td>${prsPssPart}</td><td>${pstPssPart}</td></tr>`;
-
-            // Verbal Adverb
-            const prsAdvInput = `${lemma}${baseTags}+PrsAct+Adv`;
-            const pstAdvInput = `${lemma}${baseTags}+PstAct+Adv`;
-            const [prsAdv, pstAdv] = await Promise.all([generateVerbForm(prsAdvInput), generateVerbForm(pstAdvInput)]);
-            html += `<tr><td>Verbal Adverb</td><td>${prsAdv}</td><td>${pstAdv}</td></tr>`;
-
+            html += `<tr><td>Active Participle</td><td>${f.prsAct}</td><td>${f.pstAct}</td></tr>`;
+            html += `<tr><td>Passive Participle</td><td>${f.prsPss}</td><td>${f.pstPss}</td></tr>`;
+            html += `<tr><td>Verbal Adverb</td><td>${f.prsAdv}</td><td>${f.pstAdv}</td></tr>`;
             html += '</tbody></table>';
 
         } else if (pos === 'Pron') {
             // Pronouns: regenerate each case for the reading's own tags (number, gender, ...).
             const tagsWithoutCase = tags.filter(t => !['Nom', 'Gen', 'Dat', 'Acc', 'Ins', 'Loc', 'Voc'].includes(t));
             html += '<table class="paradigm-table"><thead><tr><th>Case</th><th>Form</th></tr></thead><tbody>';
-            for (const c of cases) {
-                const form = await generateForm(`${lemma}+${tagsWithoutCase.join('+')}+${c}`);
-                html += `<tr><td>${caseLabelHtml(c)}</td><td>${form}</td></tr>`;
-            }
+            const forms = await Promise.all(cases.map(c => generateForm(`${lemma}+${tagsWithoutCase.join('+')}+${c}`)));
+            cases.forEach((c, i) => {
+                html += `<tr><td>${caseLabelHtml(c)}</td><td>${forms[i]}</td></tr>`;
+            });
             html += '</tbody></table>';
         } else {
             return { html: "Paradigm generation not implemented for " + pos, hasPassive: false, matchFound: false };

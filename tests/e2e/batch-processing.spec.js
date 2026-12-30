@@ -120,7 +120,7 @@ test.describe('Batch Processing for Long Pages', () => {
 
     test('splits one huge block of <br>-separated lines into batches', async ({ page, browserContext, extensionId }, testInfo) => {
         const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
-        // ~25 KB in a single block element: over twice the ~10 KB batch size.
+        // ~25 KB in a single block element: far over twice the batch size.
         await page.evaluate(() => {
             document.getElementById('target').innerHTML = Array(1250).fill('Это тестовый текст.').join('<br>');
         });
@@ -138,7 +138,7 @@ test.describe('Batch Processing for Long Pages', () => {
     test('analyzes the batch on screen first, then the rest', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
         const { fixtureUrl, tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
         await page.bringToFront();
-        // Several ~10 KB batches: the first contains "Первый", the last "Последний".
+        // Several batches: the first contains "Первый", the last "Последний".
         // The last paragraph (its own batch) is taller than the viewport, so
         // scrolled to the end, only the last batch is on screen.
         await page.evaluate(() => {

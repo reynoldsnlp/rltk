@@ -295,11 +295,12 @@
     }
 
     /**
-     * Maximum text length per batch for WASM processing.
-     * This helps prevent memory errors on very long pages.
-     * Set conservatively to avoid WASM crashes.
+     * Text length per analysis batch. Small batches put the first annotations on
+     * screen sooner; since the next batch is analyzed while one is highlighted,
+     * they cost little in total time. A batch ends at the first block boundary
+     * at or past this length.
      */
-    const BATCH_TEXT_THRESHOLD = 10000; // ~10KB of text per batch
+    const BATCH_TEXT_THRESHOLD = 2000;
 
     /**
      * Block elements that serve as safe batch boundaries.
@@ -439,6 +440,7 @@
 
         let lastBoundaryElement = null;
         let lastBlockContainer = null;
+        let lineBreakSeen = false; // a <br> or block element since the last text node
 
         while (walker.nextNode()) {
             const currentNode = walker.currentNode;
@@ -465,16 +467,17 @@
                 // Check if we should start a new batch
                 const boundaryElement = findBatchBoundaryAncestor(currentNode);
                 const boundaryChanged = boundaryElement && boundaryElement !== lastBoundaryElement;
-                const wouldExceedThreshold = currentBatch.text.length + clippedText.length > BATCH_TEXT_THRESHOLD;
 
-                // Start a new batch when we're about to exceed the threshold at a block
-                // boundary. A single huge block (a <pre>, or a <div> of <br>-separated
-                // lines) is split between its text nodes at a word break once it
-                // reaches twice the threshold. (One huge text node is not split.)
-                const atWordBreak = /\s$/.test(currentBatch.text) || /^\s/.test(clippedText);
-                const tooLong = currentBatch.text.length + clippedText.length > 2 * BATCH_TEXT_THRESHOLD;
-                const shouldStartNewBatch = currentBatch.text.length > 0 && wouldExceedThreshold &&
-                    (boundaryChanged || (tooLong && atWordBreak));
+                // Start a new batch at a block boundary once the batch has reached the
+                // threshold. A single huge block (a <div> of <br>-separated lines) is
+                // split at a line break once it reaches twice the threshold. (A huge
+                // text node is not split.) These points don't depend on how the text is
+                // divided into nodes, so annotating a page, which splits its text into
+                // spans, doesn't change its batches, and Resume's batch indices hold.
+                const length = currentBatch.text.length;
+                const shouldStartNewBatch = length > 0 &&
+                    (boundaryChanged ? length >= BATCH_TEXT_THRESHOLD : lineBreakSeen && length >= 2 * BATCH_TEXT_THRESHOLD);
+                lineBreakSeen = false;
 
                 if (shouldStartNewBatch) {
                     // Finalize current batch if it has Cyrillic content
@@ -520,6 +523,7 @@
                 currentBatch.plainTextOffset += cleanText.length;
 
             } else if (currentNode.nodeType === Node.ELEMENT_NODE) {
+                lineBreakSeen = true;
                 // Add newline for block elements
                 if (shouldAddNewlineBefore(currentNode, currentBatch.text)) {
                     currentBatch.text += '\n';
@@ -541,8 +545,8 @@
 
     /**
      * Batch i's cohorts are numbered from i * COHORT_INDEX_STRIDE, so indices are
-     * unique across batches whatever order they run in (a batch of ~10,000
-     * characters has far fewer cohorts).
+     * unique across batches whatever order they run in (a batch of a few
+     * thousand characters has far fewer cohorts).
      */
     const COHORT_INDEX_STRIDE = 1000000;
 
@@ -1313,10 +1317,27 @@
                                     updateBatchProgressAttributes(batchProgress);
                                 };
 
-                                // Process batches one at a time, nearest the viewport first, with
-                                // error recovery. (Paragraphs are independent for CG, so order is free.)
-                                let batchIndex;
-                                while ((batchIndex = nextBatchIndex(batches, done)) !== -1) {
+                                // Process batches nearest the viewport first, with error recovery.
+                                // (Paragraphs are independent for CG, so order is free.) The next
+                                // batch is requested before this one is highlighted, so the
+                                // offscreen document analyzes while the page is updated.
+                                const requested = [];
+                                const requestBatch = () => {
+                                    const index = nextBatchIndex(batches, batches.map((_, i) => done[i] || requested[i]));
+                                    if (index === -1) return null;
+                                    requested[index] = true;
+                                    const response = chrome.runtime.sendMessage({
+                                        action: 'morph_analysis',
+                                        text: batches[index].text,
+                                        sourceUrl: window.location.href
+                                    });
+                                    response.catch(() => {}); // awaited below, unless the run is aborted
+                                    return { index, response };
+                                };
+                                let next = requestBatch();
+                                while (next) {
+                                    const batchIndex = next.index;
+                                    const pendingResponse = next.response;
                                     if (isEnhanceAborted(abortToken)) break;
 
                                     // Test-only hook: slow each batch so timing-dependent flows (e.g.
@@ -1331,13 +1352,9 @@
                                     const batch = batches[batchIndex];
 
                                     try {
-                                        const response = await chrome.runtime.sendMessage({
-                                            action: 'morph_analysis',
-                                            text: batch.text,
-                                            sourceUrl: window.location.href
-                                        });
-
+                                        const response = await pendingResponse;
                                         if (isEnhanceAborted(abortToken)) break;
+                                        next = requestBatch();
 
                                         if (response.success) {
                                             if (response.data && Array.isArray(response.data.warnings) && response.data.warnings.length > 0) {
@@ -1378,6 +1395,7 @@
                                     } catch (batchError) {
                                         console.error(`[RLTK] Batch ${batchIndex + 1}/${batches.length} unexpected error:`, batchError.message);
                                         finishBatch(batchIndex, true);
+                                        if (next?.index === batchIndex) next = requestBatch();
                                     }
 
                                 }

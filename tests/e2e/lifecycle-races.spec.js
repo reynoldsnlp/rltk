@@ -45,7 +45,7 @@ test.describe('Lifecycle races', () => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
     await page.bringToFront();
 
-    // Several ~10 KB batches: the first contains "Первый", the last "Последний".
+    // Several batches: the first contains "Первый", the last "Последний".
     await page.evaluate(() => {
       const paragraph = (word) => `<p>${`${word} тестовый текст. `.repeat(100)}</p>`;
       document.getElementById('target').innerHTML =

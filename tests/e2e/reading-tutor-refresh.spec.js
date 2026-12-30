@@ -74,7 +74,7 @@ test.describe('Reading Tutor refresh observer', () => {
     // (see README attempt log). Several slowed batches hold the pause window open.
     await injectSlowEnhance(page, {
       delayMs: 1500,
-      paragraphs: 12,
+      paragraphs: 4,
       paragraphText: 'Это тестовый текст. '.repeat(100),
     });
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
@@ -114,7 +114,7 @@ test.describe('Reading Tutor refresh observer', () => {
     // Same slowed multi-batch setup as the pause test: restore lands mid-run.
     await injectSlowEnhance(page, {
       delayMs: 1500,
-      paragraphs: 12,
+      paragraphs: 4,
       paragraphText: 'Это тестовый текст. '.repeat(100),
     });
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
@@ -139,7 +139,7 @@ test.describe('Reading Tutor refresh observer', () => {
     // processing state with a deterministic, ~seconds-long window to pause in.
     await injectSlowEnhance(page, {
       delayMs: 1500,
-      paragraphs: 12,
+      paragraphs: 4,
       paragraphText: 'Это очень длинный текст. '.repeat(80),
     });
 

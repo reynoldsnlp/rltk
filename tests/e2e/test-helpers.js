@@ -156,7 +156,7 @@ async function waitForActivitySettled(page, sidePanelPage, options = {}) {
 // mid-analysis, observing batch progress) get a deterministic window instead of
 // racing real analysis speed. Optionally replace #target with `paragraphs`
 // copies of `paragraphText` to control how many batches the page splits into
-// (~5 full paragraphs per 10KB batch).
+// (a paragraph of 2,000 characters or more is a batch of its own).
 async function injectSlowEnhance(page, { delayMs = 1500, paragraphs = null, paragraphText = null } = {}) {
   await page.evaluate(({ delay, count, text }) => {
     document.documentElement.dataset.rltkTestSlowEnhance = String(delay);
