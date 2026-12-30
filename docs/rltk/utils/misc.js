@@ -320,6 +320,13 @@
     };
 
     /**
+     * Each Reading Tutor span's cohort ({w, rs, removed}). Kept here rather than
+     * in the DOM, where JSON attributes cost several MB on a long page; in dev
+     * mode the spans also show them as data-readings and data-removed-readings.
+     */
+    window.RLTKUtils.spanCohorts = new WeakMap();
+
+    /**
      * Applies a capitalization pattern to a string
      * @param {string} text - The text to modify
      * @param {string} pattern - The pattern to apply ('all-caps', 'title-case', 'lower-case')

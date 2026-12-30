@@ -51,9 +51,12 @@ async function openFixture(page, browserContext, testInfo, fixtureName) {
 }
 
 // Open the side panel bound to a given tab and wait for it to be ready.
+// `dev: true` opens it in dev mode, so Reading Tutor spans carry their readings
+// as data-readings and data-removed-readings.
 async function openSidePanel(browserContext, extensionId, tabId, options = {}) {
   const sidePanelPage = await browserContext.newPage();
-  await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}`);
+  const dev = options.dev ? '&dev=true' : '';
+  await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}${dev}`);
   await waitForSidePanelReady(sidePanelPage, options);
   return sidePanelPage;
 }

@@ -16,7 +16,7 @@ function createParadigmSuite(suiteLabel, testIds, options = {}) {
 
     async function openSidePanelAndActivateReadingTutor({ browserContext, extensionId, tabId }) {
       const sidePanelPage = await browserContext.newPage();
-      await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}`);
+      await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}&dev=true`);
       await waitForSidePanelReady(sidePanelPage);
 
       // Click Reading Tutor tab

@@ -17,7 +17,7 @@ test.describe('Paradigm Generation - Numerals', () => {
 
   async function openSidePanelAndActivateReadingTutor(browserContext, extensionId, tabId) {
     const sidePanelPage = await browserContext.newPage();
-    await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}`);
+    await sidePanelPage.goto(`chrome-extension://${extensionId}/rltk/sidepanel.html?debugTabId=${tabId}&dev=true`);
     await waitForSidePanelReady(sidePanelPage);
 
     await sidePanelPage.click('.tab-button[data-tab="reading-tutor"]');

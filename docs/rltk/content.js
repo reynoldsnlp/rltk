@@ -1126,21 +1126,11 @@
                         countedWords.add(word);
                     }
                     const surface = (span.dataset.tokenText || span.textContent || '').trim();
-                    let candidates = [];
-                    const readingsRaw = span.getAttribute('data-readings');
-                    if (readingsRaw) {
-                        try {
-                            const readings = JSON.parse(readingsRaw);
-                            if (Array.isArray(readings)) {
-                                candidates = readings
-                                    .filter(r => !isUnknown(r))
-                                    .map(r => ({ lemma: r && (r.l || r.lemma), pos: firstPos(r) }))
-                                    .filter(c => keepLemma(c.lemma));
-                            }
-                        } catch (e) {
-                            // ignore parse errors
-                        }
-                    }
+                    const readings = window.RLTKUtils.spanCohorts.get(span)?.rs || [];
+                    const candidates = readings
+                        .filter(r => !isUnknown(r))
+                        .map(r => ({ lemma: r && (r.l || r.lemma), pos: firstPos(r) }))
+                        .filter(c => keepLemma(c.lemma));
 
                     // No analyzable reading -> unanalyzable token; exclude it rather than
                     // counting its (inflected) surface form as a lemma.
@@ -1196,6 +1186,7 @@
                     const { selections } = request;
                     window.RLTKAnalysisContext = window.RLTKAnalysisContext || {};
                     window.RLTKAnalysisContext.cg3Failed = false;
+                    window.RLTKAnalysisContext.devMode = request.devMode === true;
                     const testWarningType = document.documentElement?.dataset?.rltkTestAnalysisWarning;
                     if (testWarningType) {
                         if (testWarningType === 'cg3') {

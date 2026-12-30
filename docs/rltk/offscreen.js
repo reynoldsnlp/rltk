@@ -77,7 +77,8 @@ const TRACE_TAG_RE = /\s+[A-Z][A-Z-]*:\S*/g;
 
 /**
  * Splits traced CG3 output into the kept-readings stream (trace tags stripped) and,
- * per cohort, the readings CG removed (as { l, ts }, like JSONL readings).
+ * per cohort, the readings CG removed (as { l, ts, rule }: JSONL-style readings plus
+ * the trace tags of the rule that removed them).
  */
 function splitCg3Trace(output) {
     const kept = [];
@@ -87,7 +88,10 @@ function splitCg3Trace(output) {
         const deleted = line.match(/^;\t+"(.*)"(.*)$/);
         if (deleted) {
             const ts = deleted[2].replace(TRACE_TAG_RE, '').trim().split(/\s+/).filter(Boolean);
-            if (removed.length) removed[removed.length - 1].push({ l: deleted[1], ts });
+            // The rule that removed it, e.g. "REMOVE:557" (its line in the grammar).
+            // The current libcg3.wasm prints no line number: "REMOVE:".
+            const rule = (deleted[2].match(TRACE_TAG_RE) || []).map(tag => tag.trim()).join(' ');
+            if (removed.length) removed[removed.length - 1].push({ l: deleted[1], ts, rule });
             continue;
         }
         kept.push(line.startsWith('\t') ? line.replace(TRACE_TAG_RE, '') : line);

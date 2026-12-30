@@ -9,6 +9,25 @@ const boxSize = async (locator) => {
   return { width, height };
 };
 
+// Add Reading Tutor spans for [text, readings] pairs. A span's readings live in
+// the content scripts' store (RLTKUtils.spanCohorts), so this runs in their
+// isolated world rather than the page's.
+async function addReadingTutorSpans(serviceWorker, tabId, spans) {
+  await serviceWorker.evaluate(({ tabId, spans }) => chrome.scripting.executeScript({
+    target: { tabId },
+    args: [spans],
+    func: (spans) => {
+      for (const [text, readings] of spans) {
+        const span = document.createElement('span');
+        span.className = 'ʁ ʁ-reading-tutor';
+        span.textContent = text;
+        document.body.appendChild(span);
+        window.RLTKUtils.spanCohorts.set(span, { w: text, rs: readings });
+      }
+    }
+  }), { tabId, spans });
+}
+
 test.describe('Reading Tutor vocabulary', () => {
   test.beforeEach(async ({ serviceWorker, browserContext }) => {
     await serviceWorker.evaluate(() => new Promise(resolve => chrome.storage.local.clear(resolve)));
@@ -117,7 +136,7 @@ test.describe('Reading Tutor vocabulary', () => {
     await expect(frequencyHeader).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  test('hides function-word rows by part of speech', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('hides function-word rows by part of speech', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;
 
@@ -132,19 +151,12 @@ test.describe('Reading Tutor vocabulary', () => {
 
     await waitForReadingTutorSettled(page, sidePanelPage);
 
-    await page.evaluate(() => {
-      const addSpan = (text, lemma, pos) => {
-        const span = document.createElement('span');
-        span.className = 'ʁ ʁ-reading-tutor';
-        span.textContent = text;
-        span.setAttribute('data-readings', JSON.stringify([{ l: lemma, ts: [pos] }]));
-        document.body.appendChild(span);
-      };
-      addSpan('книга', 'книга', 'N');
-      addSpan('читать', 'читать', 'V');
-      addSpan('в', 'в', 'Pr');
-      addSpan('и', 'и', 'CC');
-    });
+    await addReadingTutorSpans(serviceWorker, tabId, [
+      ['книга', [{ l: 'книга', ts: ['N'] }]],
+      ['читать', [{ l: 'читать', ts: ['V'] }]],
+      ['в', [{ l: 'в', ts: ['Pr'] }]],
+      ['и', [{ l: 'и', ts: ['CC'] }]],
+    ]);
 
     const vocabButton = sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]');
     await vocabButton.click();
@@ -204,7 +216,7 @@ test.describe('Reading Tutor vocabulary', () => {
     await expect(exportCount).toHaveText(String(allCount));
   });
 
-  test('uses larger star buckets for lower significance rows', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('uses larger star buckets for lower significance rows', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;
 
@@ -219,22 +231,11 @@ test.describe('Reading Tutor vocabulary', () => {
 
     await waitForReadingTutorSettled(page, sidePanelPage);
 
-    await page.evaluate(() => {
-      const addSpan = (text, lemma) => {
-        const span = document.createElement('span');
-        span.className = 'ʁ ʁ-reading-tutor';
-        span.textContent = text;
-        span.setAttribute('data-readings', JSON.stringify([{ l: lemma, ts: ['N'] }]));
-        document.body.appendChild(span);
-      };
-      const letters = 'абвгдежзиклмнопрстуфхцчшэюя';
-      letters.split('').forEach((letter, i) => {
-        const lemma = `лемма${letter}`;
-        for (let j = 0; j < letters.length - i; j++) {
-          addSpan(lemma, lemma);
-        }
-      });
-    });
+    const letters = 'абвгдежзиклмнопрстуфхцчшэюя';
+    await addReadingTutorSpans(serviceWorker, tabId, letters.split('').flatMap((letter, i) => {
+      const lemma = `лемма${letter}`;
+      return Array.from({ length: letters.length - i }, () => [lemma, [{ l: lemma, ts: ['N'] }]]);
+    }));
 
     const vocabButton = sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]');
     await vocabButton.click();
@@ -257,7 +258,7 @@ test.describe('Reading Tutor vocabulary', () => {
     expect(counts[4] || 0).toBeGreaterThanOrEqual(counts[5] || 0);
   });
 
-  test('filters out numerals and punctuation tokens', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('filters out numerals and punctuation tokens', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;
 
@@ -272,18 +273,11 @@ test.describe('Reading Tutor vocabulary', () => {
 
     await waitForReadingTutorSettled(page, sidePanelPage);
 
-    await page.evaluate(() => {
-      const addSpan = (text, lemma) => {
-        const span = document.createElement('span');
-        span.className = 'ʁ ʁ-reading-tutor';
-        span.textContent = text;
-        span.setAttribute('data-readings', JSON.stringify([{ l: lemma }]));
-        document.body.appendChild(span);
-      };
-      addSpan('123', '123');
-      addSpan('!!!', '!!!');
-      addSpan('тест', 'тест');
-    });
+    await addReadingTutorSpans(serviceWorker, tabId, [
+      ['123', [{ l: '123' }]],
+      ['!!!', [{ l: '!!!' }]],
+      ['тест', [{ l: 'тест' }]],
+    ]);
 
     const vocabButton = sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]');
     await vocabButton.click();

@@ -19,7 +19,7 @@ test.describe('Reading Tutor out-of-vocabulary tokens', () => {
     await page.goto(fixtureUrl);
     await page.bringToFront();
     const tabId = await waitForFixtureTabId(browserContext, fixtureUrl);
-    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { dev: true });
     await sidePanelPage.click('.tab-button[data-tab="reading-tutor"]');
     await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
     await waitForReadingTutorSettled(page, sidePanelPage);

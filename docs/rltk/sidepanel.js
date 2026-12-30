@@ -516,7 +516,7 @@ class RussianToolsSidePanel {
         this.setupEventListeners();
         this.registerDefaultTabStateHandlers();
         this.initFontSize();
-        this.initDevMode();
+        await this.initDevMode();
 
         await this.loadDensitySetting();
         // Hide density controls by default; they are only shown for MC/Cloze after selection.
@@ -757,7 +757,9 @@ class RussianToolsSidePanel {
     /**
      * Dev mode (set on the extension options page, or `?dev=true` in the URL, e.g. on
      * the website) reveals `.dev-only` elements. Toggling it re-applies Grammar
-     * Highlighter styles so dev-only highlights follow.
+     * Highlighter styles so dev-only highlights follow. Enhance requests carry
+     * it, so Reading Tutor spans show their readings for inspection; pages
+     * enhanced before it was turned on need a refresh.
      */
     initDevMode() {
         const urlDevMode = new URLSearchParams(window.location.search).get('dev') === 'true';
@@ -768,10 +770,13 @@ class RussianToolsSidePanel {
                 this.updateGrammarHighlighterHighlighting();
             }
         };
-        chrome.storage.local.get(['rltk_dev_mode'], (res) => apply(res.rltk_dev_mode));
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area === 'local' && changes.rltk_dev_mode) apply(changes.rltk_dev_mode.newValue);
         });
+        return new Promise(resolve => chrome.storage.local.get(['rltk_dev_mode'], (res) => {
+            apply(res.rltk_dev_mode);
+            resolve();
+        }));
     }
 
     initFontSize() {
@@ -1141,6 +1146,7 @@ class RussianToolsSidePanel {
                     action: 'enhance',
                     selections: selections,
                     selectionOnly: selectionOnly,
+                    devMode: this.devMode,
                     tabId: targetTabId
                 });
 
@@ -1550,6 +1556,7 @@ ${errorMessage}`);
                 action: 'enhance',
                 selections: selections,
                 tabId: targetTabId,
+                devMode: this.devMode,
                 selectionOnly: selectionOnly || undefined,
                 resumeFromBatch: resume ? resumeFromBatch : undefined
             });
@@ -1582,6 +1589,7 @@ ${errorMessage}`);
                 await chrome.runtime.sendMessage({
                     action: 'enhance',
                     selections: selections,
+                    devMode: this.devMode,
                     tabId: targetTabId
                 });
                 await this.waitForReadingTutorProcessed(targetTabId, { attempts: 10, delayMs: 500 });

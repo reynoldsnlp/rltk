@@ -146,7 +146,7 @@
     async function loadStress(span) {
         if (span.dataset.stressStatus) return;
         span.dataset.stressStatus = 'loading';
-        const cohort = { rs: JSON.parse(span.getAttribute('data-readings') || '[]') };
+        const cohort = window.RLTKUtils.spanCohorts.get(span) || { rs: [] };
         const analysis = await window.rltkStress.analyzeStress(span.dataset.originalText, cohort);
         span.dataset.stressStatus = analysis.status;
         if (analysis.status === 'unambiguous') {
@@ -167,6 +167,74 @@
             if (currentStressMode !== 'none') observeStress(span);
         });
     };
+
+    /**
+     * One listener for every Reading Tutor span. It runs in the capture phase on
+     * the window, so the page's own click handlers never see a click on a word.
+     */
+    function onWordClick(e) {
+        const span = e.target.closest?.('.ʁ-reading-tutor:not(.ʁ-inert)');
+        const cohort = span && window.RLTKUtils.spanCohorts.get(span);
+        if (!cohort) return;
+        e.stopPropagation();
+        e.preventDefault();
+
+        const cohortIndex = Number(span.className.match(/ʁ(\d+)/)[1]);
+        const selectionState = window.__rltkReadingTutorSelection || { element: null, index: null };
+        window.__rltkReadingTutorSelection = selectionState;
+
+        // A word may be split across several spans (sites that wrap each
+        // character in its own element). Every fragment shares the
+        // ʁ<cohortIndex> class, so highlight the whole word together rather
+        // than just the clicked fragment.
+        const wordSpans = window.RLTKUtils.getReadingTutorWordSpans(cohortIndex);
+        const group = wordSpans.length ? wordSpans : [span];
+
+        if (span.classList.contains('ʁ-highlighted')) {
+            group.forEach(s => s.classList.remove('ʁ-highlighted'));
+            if (selectionState.index === cohortIndex) {
+                selectionState.element = null;
+                selectionState.index = null;
+            }
+            chrome.runtime.sendMessage({
+                action: 'reading_tutor_selection',
+                text: null,
+                cohort: null,
+                index: null
+            });
+            return;
+        }
+
+        // Clear any previously selected word (which may also be a group).
+        if (selectionState.index !== null && selectionState.index !== undefined && selectionState.index !== cohortIndex) {
+            window.RLTKUtils.getReadingTutorWordSpans(selectionState.index)
+                .forEach(s => s.classList.remove('ʁ-highlighted'));
+        } else if (selectionState.element && selectionState.element !== span) {
+            selectionState.element.classList.remove('ʁ-highlighted');
+        }
+        group.forEach(s => s.classList.add('ʁ-highlighted'));
+        // Keep the highlighted word fully visible within the reading area
+        // itself (not the embedding page). No-op when already visible.
+        ensureSpanVisible(span);
+        selectionState.element = span;
+        selectionState.index = cohortIndex;
+
+        // For words split across multiple nodes, this fragment carries the
+        // whole word in data-token-text; use it so the panel shows the word.
+        const word = span.dataset.tokenText || span.dataset.originalText;
+
+        // Send message to side panel with full cohort data
+        chrome.runtime.sendMessage({
+            action: 'reading_tutor_selection',
+            text: word,
+            cohort: { w: word, rs: cohort.rs || [], removed: cohort.removed || [] },
+            index: cohortIndex
+        });
+    }
+    if (!window.__rltkReadingTutorClicks) {
+        window.__rltkReadingTutorClicks = true;
+        window.addEventListener('click', onWordClick, true);
+    }
 
     // Reading Tutor filter function
     // Accept any token that has readings and is a word
@@ -223,75 +291,16 @@
             }
         }
 
-        // Store readings (and those the CG removed) in data attributes
-        span.setAttribute('data-readings', JSON.stringify(cohort.rs || []));
-        span.setAttribute('data-removed-readings', JSON.stringify(cohort.removed || []));
+        window.RLTKUtils.spanCohorts.set(span, cohort);
+        // Dev mode shows the readings (and those the CG removed, with the rule
+        // that removed them) on the span, for inspecting it; nothing reads them.
+        if (window.RLTKAnalysisContext?.devMode) {
+            span.setAttribute('data-readings', JSON.stringify(cohort.rs || []));
+            span.setAttribute('data-removed-readings', JSON.stringify(cohort.removed || []));
+        }
 
         span.dataset.originalText = originalText;
         if (currentStressMode !== 'none') observeStress(span);
-
-        if (!clickable) return span;
-
-        span.addEventListener('click', function(e) {
-            e.stopPropagation();
-            e.preventDefault();
-
-            const selectionState = window.__rltkReadingTutorSelection || { element: null, index: null };
-            window.__rltkReadingTutorSelection = selectionState;
-
-            // A word may be split across several spans (sites that wrap each
-            // character in its own element). Every fragment shares the
-            // ʁ<cohortIndex> class, so highlight the whole word together rather
-            // than just the clicked fragment.
-            const wordSpans = window.RLTKUtils.getReadingTutorWordSpans(cohortIndex);
-            const group = wordSpans.length ? wordSpans : [this];
-
-            if (this.classList.contains('ʁ-highlighted')) {
-                group.forEach(s => s.classList.remove('ʁ-highlighted'));
-                if (selectionState.index === cohortIndex) {
-                    selectionState.element = null;
-                    selectionState.index = null;
-                }
-                chrome.runtime.sendMessage({
-                    action: 'reading_tutor_selection',
-                    text: null,
-                    cohort: null,
-                    index: null
-                });
-            } else {
-                // Clear any previously selected word (which may also be a group).
-                if (selectionState.index !== null && selectionState.index !== undefined && selectionState.index !== cohortIndex) {
-                    window.RLTKUtils.getReadingTutorWordSpans(selectionState.index)
-                        .forEach(s => s.classList.remove('ʁ-highlighted'));
-                } else if (selectionState.element && selectionState.element !== this) {
-                    selectionState.element.classList.remove('ʁ-highlighted');
-                }
-                group.forEach(s => s.classList.add('ʁ-highlighted'));
-                // Keep the highlighted word fully visible within the reading area
-                // itself (not the embedding page). No-op when already visible.
-                ensureSpanVisible(this);
-                selectionState.element = this;
-                selectionState.index = cohortIndex;
-
-                const readings = JSON.parse(this.getAttribute('data-readings') || '[]');
-
-                // For words split across multiple nodes, this fragment carries the
-                // whole word in data-token-text; use it so the panel shows the word.
-                const word = this.dataset.tokenText || originalText;
-
-                // Send message to side panel with full cohort data
-                chrome.runtime.sendMessage({
-                    action: 'reading_tutor_selection',
-                    text: word,
-                    cohort: {
-                        w: word,
-                        rs: readings,
-                        removed: JSON.parse(this.getAttribute('data-removed-readings') || '[]')
-                    },
-                    index: cohortIndex
-                });
-            }
-        });
 
         return span;
     };
