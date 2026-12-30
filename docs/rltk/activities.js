@@ -55,6 +55,20 @@ class BaseActivity {
     }
 
     /**
+     * Before a batch is highlighted: lets the topic fetch what its synchronous
+     * filters need for these cohorts (e.g. only their lemmas' entries of a map).
+     */
+    async prepareBatch(cohorts) {
+        const prepare = window.TopicBatchFuncs && window.TopicBatchFuncs[this.topic];
+        if (!prepare) return;
+        try {
+            await prepare(cohorts);
+        } catch (e) {
+            console.error(`[RLTK] Failed to prepare a batch for ${this.topic}:`, e);
+        }
+    }
+
+    /**
      * Whether a token passes both the topic filter and the sub-filter.
      * A sub-filter without a registered function (the side panel's filter menu
      * values: gender, number, aspect, tense, participle type) is a tag name:

@@ -1369,6 +1369,7 @@
                                                 }, analysisIssueId);
                                             }
                                             try {
+                                                await activity.prepareBatch(getCohortArray(response.data));
                                                 if (isEnhanceAborted(abortToken)) break;
                                                 // Batches run out of order, so exercise spacing restarts in each.
                                                 window.RLTKUtils.TokenSelector.reset();
@@ -1466,6 +1467,11 @@
                                         sourceUrl: window.location.href,
                                         errorType: warning.type || 'cg3'
                                     }, analysisIssueId);
+                                }
+                                await activity.prepareBatch(getCohortArray(response.data));
+                                if (isEnhanceAborted(abortToken)) {
+                                    sendResponse({ success: false, error: 'aborted' });
+                                    return;
                                 }
                                 const tokenCount = highlightTextNodesWithActivity(cyrillicRoot, response.data, activity, rangeForUse);
                                 if (isReadingTutor) {

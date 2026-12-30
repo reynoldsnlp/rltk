@@ -11,41 +11,20 @@
 (function() {
     'use strict';
 
-    window.TopicInitFuncs = window.TopicInitFuncs || {};
 
-    let impfToPerfMap = null;
-    let perfToImpfMap = null;
+    window.TopicBatchFuncs = window.TopicBatchFuncs || {};
 
-    /**
-     * Initializes the aspect topic by loading the aspect pair maps from the background script.
-     */
-    window.TopicInitFuncs["verb-aspect-pairs"] = async function() {
-        if (impfToPerfMap && perfToImpfMap) return;
+    // Aspect partners of the lemmas seen so far, keyed by unstressed lemma and
+    // fetched per batch. Values keep their stress for display.
+    const impfToPerfMap = new Map();
+    const perfToImpfMap = new Map();
 
-        try {
-            const [impfData, perfData] = await Promise.all([
-                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'imperfectiveToPerfectiveVerbMap' }),
-                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'perfectiveToImperfectiveVerbMap' })
-            ]);
-
-            // Most keys are stressed, but analyzer lemmas are unstressed, so key by
-            // the unstressed lemma. An exact unstressed key wins over a stressed
-            // duplicate. Values keep their stress for display.
-            const unstressKeys = map => {
-                const out = {};
-                for (const [k, v] of Object.entries(map)) {
-                    const u = window.RLTKUtils.stripStress(k);
-                    if (!(u in out) || k === u) out[u] = v;
-                }
-                return out;
-            };
-            if (impfData.success) impfToPerfMap = unstressKeys(impfData.data);
-            if (perfData.success) perfToImpfMap = unstressKeys(perfData.data);
-
-            console.log("Aspect maps loaded");
-        } catch (e) {
-            console.error("Failed to load aspect maps", e);
-        }
+    window.TopicBatchFuncs["verb-aspect-pairs"] = function(cohorts) {
+        const lemmas = window.RLTKUtils.cohortLemmas(cohorts);
+        return Promise.all([
+            window.RLTKUtils.loadModelEntries('imperfectiveToPerfectiveVerbMap', lemmas, impfToPerfMap),
+            window.RLTKUtils.loadModelEntries('perfectiveToImperfectiveVerbMap', lemmas, perfToImpfMap)
+        ]);
     };
 
     /**
@@ -65,7 +44,7 @@
      */
     function hasPair(lemma) {
         if (!lemma) return false;
-        return (impfToPerfMap && impfToPerfMap[lemma]) || (perfToImpfMap && perfToImpfMap[lemma]);
+        return Boolean(impfToPerfMap.get(lemma) || perfToImpfMap.get(lemma));
     }
 
     // Verb aspect filters
@@ -153,10 +132,10 @@
         // Hint: the aspect pair, imperfective first
         const lemma = reading.l;
         let pairHint = '';
-        if (impfToPerfMap && impfToPerfMap[lemma]) {
-            pairHint = `${lemma}/${impfToPerfMap[lemma]}`;
-        } else if (perfToImpfMap && perfToImpfMap[lemma]) {
-            pairHint = `${perfToImpfMap[lemma]}/${lemma}`;
+        if (impfToPerfMap.get(lemma)) {
+            pairHint = `${lemma}/${impfToPerfMap.get(lemma)}`;
+        } else if (perfToImpfMap.get(lemma)) {
+            pairHint = `${perfToImpfMap.get(lemma)}/${lemma}`;
         }
         return window.RLTKUtils.clozeItem('ʁ-aspect-cloze', originalText, cohortIndex, pairHint);
     };
@@ -165,7 +144,7 @@
     // (Impf <-> Perf, and Prs <-> Fut), or null if it has none.
     function aspectPairInput(reading) {
         const isImpf = reading.ts.includes('Impf');
-        const target = ((isImpf ? impfToPerfMap : perfToImpfMap) || {})[reading.l];
+        const target = (isImpf ? impfToPerfMap : perfToImpfMap).get(reading.l);
         if (!target) return null;
         const swap = isImpf ? { Impf: 'Perf', Prs: 'Fut' } : { Perf: 'Impf', Fut: 'Prs' };
         return `${window.RLTKUtils.stripStress(target)}+${reading.ts.map(t => swap[t] || t).join('+')}`;

@@ -88,6 +88,21 @@ test.describe('Side panel generation', () => {
     expect(unknownRows).not.toContain('Comparative');
   });
 
+  test('translations show glosses as text, with the POS and an audio button', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    await sidePanelPage.click('.sub-tab-button[data-subtab="translations-and-tables"]');
+
+    // OpenRussian's gloss for пинчер contains "<banter>", which is text, not a tag.
+    await selectCohort(serviceWorker, { w: 'пинчер', rs: [{ l: 'пинчер', ts: ['N', 'Msc', 'Anim', 'Sg', 'Nom'] }] });
+    const group = sidePanelPage.locator('.lemma-group').filter({ hasText: 'Pinscher' });
+    await expect(group).toContainText('Pinscher, <banter>gay man', { timeout: 20000 });
+    await expect(group.locator('.rltk-pos')).toHaveText('noun');
+    await expect(group.locator('.rltk-audio-btn')).toHaveAttribute('data-audio-url',
+      /^https:\/\/s3\.eu-central-1\.amazonaws\.com\/openrussian\/audio\/yandex-cache\/md5_[0-9a-f]{32}\.mp3$/);
+  });
+
   test('a verb paradigm requests its forms in a few batch messages', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     test.setTimeout(90000);
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');

@@ -398,7 +398,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                     // adverbs like "уже") are stored under 'other'.
                     const targetPos = { N: 'noun', V: 'verb', A: 'adjective', Adj: 'adjective', Adv: 'adverb' }[pos] || null;
                     const translation = this.lookupTranslation(lemma, targetPos ? [targetPos, 'other'] : ['other']);
-                    if (translation?.html) {
+                    if (translation) {
                         const transSpan = document.createElement('span');
                         transSpan.style.marginLeft = '10px';
                         transSpan.style.fontWeight = 'normal';
@@ -415,7 +415,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                         }
 
                         const translationContent = document.createElement('span');
-                        translationContent.innerHTML = translation.html;
+                        translationContent.appendChild(this.renderTranslation(translation));
                         transSpan.appendChild(translationContent);
 
                         // Add event listeners for audio buttons

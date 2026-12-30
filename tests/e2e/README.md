@@ -219,6 +219,20 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### 🔬 *"adds words to an export list and exports them"* (`reading-tutor-vocabulary`)
+Failed once in a full run (2026-12-30, just after the translations file became
+smaller and faster to load): `boundingBox()` of the first vocabulary row returned
+null, so the row was replaced between the poll and the measurement. It passed
+35/35 with the spec alone (`--repeat-each=5`). Unconfirmed guess: two
+`updateVocabularyTable` calls overlap (the sub-tab click and the "processing
+finished" status), so the table renders twice. Not investigated further.
+
+### 🔬 *"a message sent while the reading frame reloads reaches the new page"* (`website-shim`)
+Failed once in a full run (2026-12-30): `staleDispatches` contained `true`, so a
+message reached the old reading frame. It passed 60/60 with the spec alone
+(`--repeat-each=10`). The test fails all models, so analysis code plays no part.
+Not investigated.
+
 ### ✅ *"resuming after a failed batch does not reuse cohort indices"*: batches changed once the page was annotated (product bug)
 Failed every time after batches shrank from ~10 KB to ~2 KB (2026-12-30): one
 batch's 400 words got the same cohort indices twice. Resume keeps finished batches

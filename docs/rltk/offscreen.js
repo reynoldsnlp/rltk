@@ -104,6 +104,22 @@ const models = {
     Sharoff_frqc_lempos_freq: null
 };
 
+// The aspect maps' keys are mostly stressed, but analyzer lemmas are not, so
+// they are looked up by the unstressed lemma. An exact unstressed key wins
+// over a stressed duplicate. Values keep their stress for display.
+function unstressKeys(map) {
+    const out = {};
+    for (const [key, value] of Object.entries(map)) {
+        const bare = key.replace(/[\u0300\u0301]/g, '');
+        if (!Object.hasOwn(out, bare) || key === bare) out[bare] = value;
+    }
+    return out;
+}
+const modelTransforms = {
+    imperfectiveToPerfectiveVerbMap: unstressKeys,
+    perfectiveToImperfectiveVerbMap: unstressKeys
+};
+
 /**
  * Loads a JSON model file from the extension resources.
  * Caches the result in the `models` object.
@@ -117,7 +133,8 @@ async function loadJson(modelName) {
         throw new Error(`Failed to fetch ${modelName} from ${url}`);
     });
     if (!response.ok) throw new Error(`Failed to fetch ${modelName} (${response.status}) from ${url}`);
-    models[modelName] = await response.json();
+    const model = await response.json();
+    models[modelName] = modelTransforms[modelName] ? modelTransforms[modelName](model) : model;
     console.log(`JSON ${modelName} loaded.`);
     return models[modelName];
 }
@@ -750,7 +767,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         (async () => {
             try {
                 const model = await loadJson(request.modelName);
-                if (request.key === 'all' || request.key === undefined) {
+                if (request.keys) {
+                    // Only the entries asked for, so a tab needn't copy a whole map.
+                    const data = {};
+                    for (const key of request.keys) {
+                        if (Object.hasOwn(model, key)) data[key] = model[key];
+                    }
+                    sendResponse({ success: true, data });
+                } else if (request.key === 'all' || request.key === undefined) {
                     sendResponse({ success: true, data: model });
                 } else {
                     const key = request.key;

@@ -37,6 +37,15 @@ def load_words(filepath):
             }
     return words
 
+GEORGIAN = re.compile(r'[\u10A0-\u10FF]+')
+
+def english_only(text):
+    """A few English rows also hold Georgian words; drop them."""
+    if not GEORGIAN.search(text):
+        return text
+    items = [item.strip() for item in GEORGIAN.sub('', text).split(',')]
+    return ', '.join(item for item in items if item)
+
 def load_translations(filepath):
     translations = {}
     if not os.path.exists(filepath):
@@ -47,31 +56,24 @@ def load_translations(filepath):
         reader = csv.DictReader(f, delimiter='\t')
         for row in reader:
             if row['lang'] == 'en':
-                word_id = row['word_id']
-                if word_id not in translations:
-                    translations[word_id] = []
-                translations[word_id].append(row['tl'])
+                tl = english_only(row['tl'])
+                if tl:
+                    translations.setdefault(row['word_id'], []).append(tl)
     return translations
 
-def generate_html(pos, audio_url, translations_list):
-    html_parts = []
+# Audio files are all in OpenRussian's Yandex cache on S3, named by MD5; the
+# side panel rebuilds the URL from the hash (AUDIO_URL in sidepanel/vocabulary.js).
+AUDIO_URL = re.compile(r'^https://s3\.eu-central-1\.amazonaws\.com/openrussian/audio/yandex-cache/md5_([0-9a-f]{32})\.mp3$')
 
-    # POS
-    if pos:
-        html_parts.append(f'<span class="rltk-pos">{pos}</span>')
-
-    # Audio
+def compact_entry(audio_url, translations_list):
+    """[audio MD5 or "", gloss] for one word."""
+    audio = ''
     if audio_url:
-        html_parts.append(f'<button class="rltk-audio-btn" data-audio-url="{audio_url}" title="Play audio">🔊</button>')
-
-    # Translations
-    if translations_list:
-        trans_str = ", ".join(translations_list)
-        html_parts.append(f'<span>{trans_str}</span>')
-
-    return "".join(html_parts)
-
-    return "".join(html_parts)
+        match = AUDIO_URL.match(audio_url)
+        if not match:
+            raise ValueError(f'Unexpected audio URL: {audio_url}')
+        audio = match.group(1)
+    return [audio, ", ".join(translations_list)]
 
 def main():
     print(f"Reading words from {WORDS_FILE}...")
@@ -81,7 +83,7 @@ def main():
     translations = load_translations(TRANSLATIONS_FILE)
 
     print("Compiling data...")
-    lemma_to_html = {}
+    lemma_entries = {}
 
     # Group by lemma
     lemma_groups = {}
@@ -132,22 +134,19 @@ def main():
                 continue
             seen_entries.add(entry_key)
 
-            html = generate_html(entry['type'], entry['audio'], entry['translations'])
-
-            w_type = entry['type']
-            if w_type not in pos_map:
-                pos_map[w_type] = []
-            pos_map[w_type].append(html)
+            pos_map.setdefault(entry['type'], []).append(compact_entry(entry['audio'], entry['translations']))
 
         if pos_map:
-            final_entry = {}
-            for w_type, html_list in pos_map.items():
-                final_entry[w_type] = '<span class="rltk-entry-separator">|</span>'.join(html_list)
-            lemma_to_html[lemma] = final_entry
+            lemma_entries[lemma] = pos_map
 
-    print(f"Writing {len(lemma_to_html)} entries to {OUTPUT_FILE}...")
+    print(f"Writing {len(lemma_entries)} entries to {OUTPUT_FILE}...")
     with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
-        json.dump(lemma_to_html, f, ensure_ascii=False, sort_keys=True, indent=2)
+        # One lemma per line: compact, but still readable in a diff.
+        f.write('{\n')
+        lines = [f'{json.dumps(lemma, ensure_ascii=False)}:{json.dumps(lemma_entries[lemma], ensure_ascii=False, separators=(",", ":"))}'
+                 for lemma in sorted(lemma_entries)]
+        f.write(',\n'.join(lines))
+        f.write('\n}\n')
 
 if __name__ == "__main__":
     main()

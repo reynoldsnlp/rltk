@@ -7,7 +7,8 @@
 const { test, expect } = require('@playwright/test');
 
 // Load utils/misc.js and the given topic files. `forms` maps a generator input
-// to its forms; `modelData` maps a model name to its get_model_data reply.
+// to its forms; `modelData` maps a model name to its get_model_data reply (only
+// the entries asked for, when a message has `keys`, as in offscreen.js).
 // Messages and generator inputs are recorded in window.messages and window.generated.
 // The stubs resolve at once, so in the page one macrotask later (setTimeout 0, not
 // a sleep) every async item is built.
@@ -18,7 +19,9 @@ async function loadTopics(page, baseURL, topics, { forms = {}, modelData = {} } 
     window.generated = [];
     window.chrome = { runtime: { sendMessage: async (message) => {
       window.messages.push(message);
-      return { success: true, data: modelData[message.modelName] };
+      const model = modelData[message.modelName];
+      if (!message.keys) return { success: true, data: model };
+      return { success: true, data: Object.fromEntries(message.keys.filter(key => key in model).map(key => [key, model[key]])) };
     } } };
     window.generateForms = async (input) => {
       window.generated.push(input);
@@ -103,6 +106,42 @@ test.describe('Topic logic', () => {
     });
     const model = 'adjectivesToExcludeFromParticiples';
     expect(result).toEqual([0, [model, model], true, false]);
+  });
+
+  test('roots and aspect pairs fetch only the entries for each batch\'s lemmas, once', async ({ page, baseURL }) => {
+    await loadTopics(page, baseURL, ['roots', 'aspects'], { modelData: {
+      root_parses: { 'брат': [['брат', 'ROOT']], 'дом': [['дом', 'ROOT']] },
+      roots_definitions: { 'брат': 'brother' },
+      imperfectiveToPerfectiveVerbMap: { 'делать': 'сде́лать' },
+      perfectiveToImperfectiveVerbMap: {}
+    } });
+    const result = await page.evaluate(async () => {
+      const verb = (l) => ({ rs: [{ l, ts: ['V', 'Impf', 'TV', 'Inf'] }] });
+      const pairs = window.FilterFuncs['verb-aspect-pairs'];
+      const before = pairs(verb('делать'));
+      await window.TopicInitFuncs.roots();
+      await window.TopicBatchFuncs['verb-aspect-pairs']([verb('делать'), verb('читать')]);
+      await window.TopicBatchFuncs.roots([{ rs: [{ l: 'брат', ts: ['N'] }] }]);
+      // A later batch asks only for lemmas not seen before.
+      await window.TopicBatchFuncs['verb-aspect-pairs']([verb('делать'), verb('писать')]);
+      return {
+        before,
+        after: pairs(verb('делать')),
+        unpaired: pairs(verb('читать')),
+        requests: window.messages.map(m => [m.modelName, m.keys || 'all'])
+      };
+    });
+    expect(result.before).toBe(false);
+    expect(result.after).toBe(true);
+    expect(result.unpaired).toBe(false);
+    expect(result.requests).toEqual([
+      ['roots_definitions', 'all'],
+      ['imperfectiveToPerfectiveVerbMap', ['делать', 'читать']],
+      ['perfectiveToImperfectiveVerbMap', ['делать', 'читать']],
+      ['root_parses', ['брат']],
+      ['imperfectiveToPerfectiveVerbMap', ['писать']],
+      ['perfectiveToImperfectiveVerbMap', ['писать']]
+    ]);
   });
 
   test('when CG3 failed, topic filters ignore exclusions from other readings', async ({ page, baseURL }) => {

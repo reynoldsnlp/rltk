@@ -8,8 +8,10 @@
     'use strict';
 
     window.TopicInitFuncs = window.TopicInitFuncs || {};
+    window.TopicBatchFuncs = window.TopicBatchFuncs || {};
 
-    let rootParses = null;
+    // Root parses of the lemmas seen so far, fetched per batch (root_parses is 5.5 MB).
+    const rootParses = new Map();
     let rootDefinitions = null;
 
     const ROOT_TAG = 'ROOT';
@@ -93,18 +95,13 @@
     }
 
     window.TopicInitFuncs["roots"] = async function() {
-        if (rootParses && rootDefinitions) {
+        if (rootDefinitions) {
             resetRootsSummary();
             return;
         }
 
         try {
-            const [parseResponse, defResponse] = await Promise.all([
-                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'root_parses' }),
-                chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'roots_definitions' })
-            ]);
-
-            if (parseResponse.success) rootParses = parseResponse.data;
+            const defResponse = await chrome.runtime.sendMessage({ action: 'get_model_data', modelName: 'roots_definitions' });
             if (defResponse.success) rootDefinitions = defResponse.data;
             resetRootsSummary();
         } catch (e) {
@@ -112,10 +109,15 @@
         }
     };
 
+    window.TopicBatchFuncs["roots"] = function(cohorts) {
+        const lemmas = window.RLTKUtils.cohortLemmas(cohorts);
+        return window.RLTKUtils.loadModelEntries('root_parses', lemmas.flatMap(lemma => [normalizeText(lemma), lemma]), rootParses);
+    };
+
     function getRootsForLemma(lemma) {
-        if (!rootParses || !rootDefinitions) return [];
+        if (!rootDefinitions) return [];
         const normalizedLemma = normalizeText(lemma);
-        const parse = rootParses[normalizedLemma] || rootParses[lemma] || null;
+        const parse = rootParses.get(normalizedLemma) || rootParses.get(lemma) || null;
         if (!parse || !Array.isArray(parse)) return [];
 
         const roots = [];

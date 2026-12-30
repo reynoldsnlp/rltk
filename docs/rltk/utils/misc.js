@@ -275,6 +275,24 @@
     /**
      * Removes stress marks (acute and grave accents) from a string
      */
+    /**
+     * Adds to `cache` (a Map) the entries of the offscreen JSON model `modelName`
+     * for those of `keys` it doesn't have yet. A key the model lacks is cached as
+     * null, so it isn't asked for again.
+     */
+    window.RLTKUtils.loadModelEntries = async function(modelName, keys, cache) {
+        const missing = [...new Set(keys)].filter(key => key && !cache.has(key));
+        if (!missing.length) return;
+        const response = await chrome.runtime.sendMessage({ action: 'get_model_data', modelName, keys: missing });
+        if (!response?.success) throw new Error(response?.error || `Failed to load ${modelName}`);
+        for (const key of missing) cache.set(key, response.data[key] ?? null);
+    };
+
+    /** Lemmas of all readings of `cohorts`. */
+    window.RLTKUtils.cohortLemmas = function(cohorts) {
+        return cohorts.flatMap(cohort => (cohort.rs || []).map(reading => reading.l));
+    };
+
     window.RLTKUtils.stripStress = function(text) {
         return text ? text.replace(/[\u0300\u0301]/g, '') : text;
     };

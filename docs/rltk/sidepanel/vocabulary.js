@@ -362,9 +362,9 @@ Object.assign(RussianToolsSidePanel.prototype, {
     },
 
     /**
-     * Finds the OpenRussian translation HTML for a lemma, trying the POS keys in
+     * Finds the OpenRussian translation of a lemma, trying the POS keys in
      * `firstKeys`, then a fixed preference order, then any entry.
-     * Returns { html, pos }, or null when nothing is available.
+     * Returns { pos, entries } (entries: [[audio MD5 or "", gloss], ...]), or null.
      * Also used by word-analysis.js.
      */
     lookupTranslation(lemma, firstKeys = []) {
@@ -373,8 +373,32 @@ Object.assign(RussianToolsSidePanel.prototype, {
         if (!data) return null;
         const order = [...firstKeys, 'noun', 'verb', 'adjective', 'adverb', 'expression', 'other'];
         const pos = order.find(key => data[key]) || Object.keys(data)[0];
-        const html = data[pos];
-        return typeof html === 'string' ? { html, pos } : null;
+        return Array.isArray(data[pos]) ? { pos, entries: data[pos] } : null;
+    },
+
+    /** A translation from lookupTranslation as elements: per entry, the POS, an audio button, and the gloss. */
+    renderTranslation({ pos, entries }) {
+        const fragment = document.createDocumentFragment();
+        const span = (className, text) => {
+            const el = document.createElement('span');
+            if (className) el.className = className;
+            el.textContent = text;
+            return el;
+        };
+        entries.forEach(([audio, gloss], i) => {
+            if (i > 0) fragment.appendChild(span('rltk-entry-separator', '|'));
+            if (pos) fragment.appendChild(span('rltk-pos', pos));
+            if (audio) {
+                const button = document.createElement('button');
+                button.className = 'rltk-audio-btn';
+                button.dataset.audioUrl = `https://s3.eu-central-1.amazonaws.com/openrussian/audio/yandex-cache/md5_${audio}.mp3`;
+                button.title = 'Play audio';
+                button.textContent = '🔊';
+                fragment.appendChild(button);
+            }
+            fragment.appendChild(span('', gloss));
+        });
+        return fragment;
     },
 
     /**
@@ -383,16 +407,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
      */
     getVocabularyTranslation(lemma) {
         const translation = this.lookupTranslation(lemma);
-        if (!translation) return null;
-
-        // Strip the POS badge and audio button to leave just the gloss text.
-        const temp = document.createElement('div');
-        temp.innerHTML = translation.html;
-        temp.querySelectorAll('.rltk-pos, .rltk-audio-btn').forEach(el => el.remove());
-        const gloss = (temp.textContent || '').trim();
-        if (!gloss) return null;
-
-        return { gloss, pos: translation.pos };
+        const gloss = translation ? translation.entries.map(([, text]) => text.trim()).filter(Boolean).join('; ') : '';
+        return gloss ? { gloss, pos: translation.pos } : null;
     },
 
     /**
