@@ -2,7 +2,7 @@ Unlock the full potential of the Russian internet for your language learning jou
 
 WHAT DOES RLTK DO?
 
-RLTK (Russian Language ToolKit) transforms your web browser into a powerful language learning platform. It uses advanced Natural Language Processing (NLP) and machine learning technology to analyze Russian text on any webpage, providing instant support and interactive exercises customized to your level and needs. It acts as a smart dictionary, grammar reference, and personal tutor all in one.
+RLTK (Russian Language ToolKit) transforms your web browser into a powerful language learning platform. It analyzes Russian text on any webpage with Natural Language Processing (NLP) built on a detailed model of Russian grammar: it recognizes every form of a word and uses the surrounding sentence to tell apart forms that look alike. On that basis it provides instant support and interactive exercises customized to your level and needs. It acts as a smart dictionary, grammar reference, and personal tutor all in one.
 
 WHY SHOULD YOU INSTALL RLTK?
 
@@ -11,6 +11,7 @@ For the Independent Learner:
 - **Instant Dictionary & Grammar:** No need to switch tabs to look up words or use a separate translator. Simply click on any word to see its translation, part of speech, and full grammatical tables (declensions for nouns/adjectives, conjugations for verbs).
 - **Turn Any Text into a Lesson:** Found an interesting article? RLTK can generate interactive exercises and quizzes (fill-in-the-blank, multiple choice, etc.) directly from the text you are reading.
 - **Improve Your Writing:** The built-in Writing Tutor analyzes your Russian text, checking for common spelling and grammar errors to help you write more accurately.
+- **Build Your Vocabulary:** See the key words of any page, quiz yourself on them, and export them to Anki, Quizlet, Excel, or CSV.
 
 For Teachers and Tutors:
 - **Create Custom Materials:** Use RLTK to turn authentic online content into lesson materials and quizzes.
@@ -24,15 +25,30 @@ RLTK is organized into three main sections, each designed to target a specific a
 1. READING TUTOR
 The Reading Tutor is your constant companion for browsing the Russian web. It provides immediate assistance to help you understand what you are reading.
 
+- **Vocabulary:**
+  Get a head start on any text. The Vocabulary tab lists the words of the page with their part of speech and translation, ranked by how characteristic they are of this text compared with everyday Russian, so the words worth learning come first.
+  - **Hide Function Words:** Show only nouns, verbs, adjectives, and adverbs.
+  - **Quiz Mode:** Hide the translations and test yourself with multiple-choice answers.
+  - **Export:** Add words to your list and export it to Anki, Quizlet, Excel (.xlsx), or CSV.
+
 - **Dictionary, Translations, and Tables:**
   Never get stuck on a word again. When you select a word in the text, RLTK displays:
-  - **English Translations:** Context-appropriate meanings and definitions.
+  - **English Translations:** Meanings of the word's dictionary form, with audio pronunciations, from openrussian.org.
   - **Grammar Tables:** Complete paradigms for the selected word. See all cases for nouns and adjectives, and all tenses/aspects for verbs. This is crucial for understanding how words change form in Russian sentences.
   - **Stress Marks (Accents):** The system identifies the lemma (dictionary form) and shows the stress, which is essential for correct pronunciation.
 
 - **Grammar Highlighter:**
   Visualize the structure of the sentence. You can configure the highlighter to color-code words based on their grammatical properties.
   - **Ambiguity Filter:** Advanced users can choose to exclude words with unresolved ambiguity, ensuring that you focus on clear examples.
+
+- **Long Pages:**
+  RLTK starts with the part of the page you are reading, so you can begin right away while the rest of the page is analyzed in the background.
+
+- **Just the Part You Need:**
+  Select a passage before you start, and RLTK analyzes or builds exercises from only that part of the page.
+
+- **Override Website Clicks:**
+  On sites where links, buttons, or menus get in the way of clicking words, turn on "Override website clicks."
 
 2. READING ACTIVITIES & QUIZZES
 Turn passive reading into active learning and vocabulary building. The Reading Activities tab allows you to generate exercises on the fly from the page you are viewing. You can choose from a wide range of topics and activity types.
@@ -73,8 +89,11 @@ Improve your written Russian with the Writing Tutor.
 
 SPECIAL FOCUS: STRESS ANNOTATION
 Russian word stress is mobile and often not marked in standard texts, making it a nightmare for learners. RLTK gives special prominence to stress annotation.
-- **Automatic Stress Marking:** The Reading Tutor can automatically determine and display the stress for words on the page.
+- **Automatic Stress Marking:** The Reading Tutor can automatically determine and display the stress for words on the page. Mark the stress on every word, or show it only when you hover over a word. Words whose stress is ambiguous (❓) or unknown (🚫) are flagged, so you know when to double-check.
 - **Stress Practice:** The "Word Stress" topic in Reading Activities is specifically designed to help you master this difficult aspect of the language. You can test yourself by trying to click the stressed vowel in words, receiving instant feedback.
+
+PRIVACY
+RLTK analyzes text inside your browser. The pages you read and the text you write are not sent to a server.
 
 WHO IS THIS FOR?
 - **Self-Guided Learners:** If you are learning Russian on your own, RLTK acts as your tutor, answering your questions about vocabulary and grammar instantly.
