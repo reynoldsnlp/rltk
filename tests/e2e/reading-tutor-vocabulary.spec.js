@@ -216,6 +216,20 @@ test.describe('Reading Tutor vocabulary', () => {
     await expect(exportCount).toHaveText(String(allCount));
   });
 
+  // OpenRussian lists мочь as a verb ("be able to") and a noun ("power, might").
+  test('a row shows the translation for its own part of speech', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+
+    await addReadingTutorSpans(serviceWorker, tabId, [['могу', [{ l: 'мочь', ts: ['V', 'Impf', 'IV', 'Prs', 'Sg1'] }]]]);
+    await sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]').click();
+
+    const row = sidePanelPage.locator('#vocabulary-table tbody tr', { has: sidePanelPage.locator('td', { hasText: /^мочь$/ }) });
+    await expect(row).toContainText('be able to', { timeout: 15000 });
+    await expect(row).not.toContainText('power');
+  });
+
   test('uses larger star buckets for lower significance rows', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;

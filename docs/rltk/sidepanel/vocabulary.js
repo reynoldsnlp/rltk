@@ -191,7 +191,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         const existing = this.vocabularyState.exportRows.get(key)
             || this.vocabularyState.rows.find(row => row.key === key);
         if (existing) return existing;
-        const translationInfo = this.getVocabularyTranslation(lemma);
+        const translationInfo = this.getVocabularyTranslation(lemma, canonPos);
         return {
             key,
             lemma: normalized,
@@ -405,8 +405,10 @@ Object.assign(RussianToolsSidePanel.prototype, {
      * Looks up an English gloss and part of speech for a lemma using the
      * OpenRussian translation data. Returns null when nothing is available.
      */
-    getVocabularyTranslation(lemma) {
-        const translation = this.lookupTranslation(lemma);
+    getVocabularyTranslation(lemma, canonPos) {
+        // Prefer the row's POS, like the word analysis (мочь is a verb, not the noun "power").
+        const targetPos = { N: 'noun', V: 'verb', A: 'adjective', Adv: 'adverb' }[canonPos];
+        const translation = this.lookupTranslation(lemma, targetPos ? [targetPos, 'other'] : ['other']);
         const gloss = translation ? translation.entries.map(([, text]) => text.trim()).filter(Boolean).join('; ') : '';
         return gloss ? { gloss, pos: translation.pos } : null;
     },
@@ -798,7 +800,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
             // and display, just not for the keyness lookup.
             const refFreq = Number(lemmaTotals[lemma]) || 0;
             const ll = this.computeLogLikelihood(count, refFreq, totalTokens, refTotal);
-            const translationInfo = this.getVocabularyTranslation(lemma);
+            const translationInfo = this.getVocabularyTranslation(lemma, canonPos);
             return {
                 key,
                 lemma: F ? F.applyCapitalization(lemma, shape) : lemma,

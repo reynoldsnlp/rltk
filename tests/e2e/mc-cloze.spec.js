@@ -134,4 +134,13 @@ test.describe('Multiple-choice and cloze items', () => {
     await item.locator('input').press('Enter');
     await expectAccepted(page, 'adjective', 'новом');
   });
+
+  // #131: using an item inside a link must not follow the link.
+  for (const [activity, selector] of [['mc', '#linked select'], ['cloze', '#linked input']]) {
+    test(`clicking a ${activity} item inside a link does not follow the link`, async ({ page, browserContext, extensionId }, testInfo) => {
+      await start({ page, browserContext, extensionId, testInfo }, 'nouns', activity, `.ʁ-noun-${activity}`);
+      await page.locator(selector).click();
+      expect(await page.evaluate(() => location.hash)).toBe('');
+    });
+  }
 });

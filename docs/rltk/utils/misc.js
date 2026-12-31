@@ -25,6 +25,9 @@
         ['click', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'auxclick'].forEach(eventType => {
             element.addEventListener(eventType, function(e) {
                 e.stopPropagation();
+                // Inside a link, using the item must not follow it (#131). The
+                // dropdown opens and the input focuses on mousedown, so this is safe.
+                if ((eventType === 'click' || eventType === 'auxclick') && element.closest('a')) e.preventDefault();
             });
         });
         if (element.tagName === 'SELECT') {
