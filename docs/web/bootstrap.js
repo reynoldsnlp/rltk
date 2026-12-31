@@ -140,9 +140,9 @@
         if (doneTimer) { clearTimeout(doneTimer); doneTimer = null; }
         if (barEl) barEl.classList.remove('rltk-status-done');
         var pct = totalSum ? Math.min(99, Math.round((loadedSum / totalSum) * 100)) : 0;
-        var sizeNote = totalSum ? '~' + formatMB(totalSum) : 'a few hundred MB';
+        var sizeNote = totalSum ? ' ~' + formatMB(totalSum) : '';
         statusEl.textContent =
-            'Downloading language models (one-time ' + sizeNote + ' — cached on this device, ' +
+            'Downloading language models (one-time' + sizeNote + ' — cached on this device, ' +
             'so you won’t download it again)' +
             (totalSum ? ' — ' + formatMB(loadedSum) + ' / ' + formatMB(totalSum) + ' (' + pct + '%)' : '…');
         if (barFillEl) barFillEl.style.width = pct + '%';
