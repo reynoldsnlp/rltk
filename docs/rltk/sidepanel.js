@@ -1694,5 +1694,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (webLink) webLink.style.display = 'none';
     }
 
+    // Only the extension has an options page (the website shim has no openOptionsPage).
+    if (chrome.runtime.openOptionsPage) {
+        const optionsLink = document.getElementById('rltk-options-link');
+        optionsLink.hidden = false;
+        optionsLink.addEventListener('click', (event) => {
+            event.preventDefault();
+            chrome.runtime.openOptionsPage();
+        });
+    }
+
     new RussianToolsSidePanel();
 });

@@ -40,6 +40,16 @@ test.describe('Dev mode option', () => {
     await expect.poll(labelDisplay).toBe('none');
   });
 
+  test('side panel Options link opens the options page', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false });
+
+    // options_ui (not open_in_tab) opens in a dialog on the chrome://extensions page.
+    const optionsPage = browserContext.waitForEvent('page');
+    await sidePanelPage.locator('#rltk-options-link').click();
+    expect((await optionsPage).url()).toBe(`chrome://extensions/?options=${extensionId}`);
+  });
+
   test('highlights tokens with more than one reading', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     await serviceWorker.evaluate(() => new Promise(resolve => chrome.storage.local.set({ rltk_dev_mode: true }, resolve)));
     const { tabId } = await openFixture(page, browserContext, testInfo, 'nouns.html');

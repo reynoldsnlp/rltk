@@ -44,7 +44,7 @@ pages). Five specs instead test the **companion website** (`docs/index.html` +
   applicator reuse, recovery after a CG3 memory trap, and model-load retry
   (a `page.route()` that fails one model fetch once). Fast: no extension, no UI.
 - `website-dev-mode.spec.js` — `?dev=true` shows the side panel's dev-only
-  features (models failed on purpose).
+  features, and there is no Options link (models failed on purpose).
 - `website-shim.spec.js` — the shim itself (models failed on purpose): no
   listeners survive from replaced frames, messages sent while a frame reloads
   (or after "Refresh models") reach the new document, `storage.session`

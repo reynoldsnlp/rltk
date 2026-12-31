@@ -25,4 +25,11 @@ test.describe('Website dev mode', () => {
   test('dev-only features stay hidden without the flag', async ({ page, baseURL }) => {
     expect(await devOnlyDisplay(page, baseURL, '')).toBe('none');
   });
+
+  test('the side panel has no Options link', async ({ page, baseURL }) => {
+    await devOnlyDisplay(page, baseURL, '');
+    const sidePanel = page.frameLocator('#rltk-sidepanel-frame');
+    await expect(sidePanel.locator('.sidepanel-footer')).toBeVisible();
+    await expect(sidePanel.locator('#rltk-options-link')).toBeHidden();
+  });
 });
