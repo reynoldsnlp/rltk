@@ -219,6 +219,18 @@ The DOM signals the helpers rely on (use these directly only if a helper doesn't
 
 Newest first. Mark each ✅ worked / ❌ failed / 🔬 untried, and say **why**.
 
+### ✅ *"a message sent while the reading frame reloads reaches the new page"* (`website-shim`): counted messages sent before the reload
+Failed in full runs (2026-12-30 and 2026-12-31): `staleDispatches` began with
+12 `true`s, then only `false`s. The test marked the reading frame's page stale
+and started recording, then clicked Analyze in a later `page.evaluate`. The
+first Analyze also loads the side panel, whose startup messages to the reading
+frame could land in that gap. They went to the page that was still live
+(correct), but were recorded as stale. Not a product bug: `loadFrame` clears
+the old listeners synchronously on the click. Fix: reset `staleDispatches`
+right after the click, in the same synchronous step. The test still fails at
+once if `loadFrame` stops clearing the old listeners, and passed 40/40 with
+`--repeat-each=40`.
+
 ### 🔬 *"adds words to an export list and exports them"* (`reading-tutor-vocabulary`)
 Failed once in a full run (2026-12-30, just after the translations file became
 smaller and faster to load): `boundingBox()` of the first vocabulary row returned
@@ -226,12 +238,6 @@ null, so the row was replaced between the poll and the measurement. It passed
 35/35 with the spec alone (`--repeat-each=5`). Unconfirmed guess: two
 `updateVocabularyTable` calls overlap (the sub-tab click and the "processing
 finished" status), so the table renders twice. Not investigated further.
-
-### 🔬 *"a message sent while the reading frame reloads reaches the new page"* (`website-shim`)
-Failed once in a full run (2026-12-30): `staleDispatches` contained `true`, so a
-message reached the old reading frame. It passed 60/60 with the spec alone
-(`--repeat-each=10`). The test fails all models, so analysis code plays no part.
-Not investigated.
 
 ### ✅ *"resuming after a failed batch does not reuse cohort indices"*: batches changed once the page was annotated (product bug)
 Failed every time after batches shrank from ~10 KB to ~2 KB (2026-12-30): one

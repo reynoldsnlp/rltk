@@ -75,6 +75,10 @@ test.describe('Website chrome.* shim', () => {
     const reply = await page.evaluate(() => {
       document.getElementById('rltk-paste').value = 'Другой текст.';
       document.getElementById('rltk-analyze').click();
+      // Count only what's dispatched once the reload has begun: until the
+      // click, the old page was the live one, and the side panel (loaded by
+      // the first Analyze) may still be sending it its startup messages.
+      window.staleDispatches = [];
       return chrome.tabs.sendMessage(window.__RLTK_BUS__.tabId, { action: 'ping' });
     });
     expect(reply).toEqual({ loaded: true });
