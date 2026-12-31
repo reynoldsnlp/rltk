@@ -98,7 +98,7 @@
      * of each input (a generator string such as "дом+N+Msc+Inan+Sg+Gen", or
      * forms: an array or a promise of one) in the capitalization of
      * `correctText`. Requests run in parallel; failures, and forms equal to an
-     * earlier option ignoring accents, are skipped.
+     * earlier option ignoring accents and case, are skipped.
      *
      * So that spelling can't give the answer away, options are shown without
      * stress marks, and with ё as е unless both the correct option and a
@@ -112,7 +112,7 @@
         const options = [U.stripStress(correctText)];
         for (const forms of results) {
             const form = forms && forms[0] && U.stripStress(U.matchCapitalization(forms[0], capType));
-            if (form && !options.some(o => U.removeAccents(o) === U.removeAccents(form))) {
+            if (form && !options.some(o => U.removeAccents(o).toLowerCase() === U.removeAccents(form).toLowerCase())) {
                 options.push(form);
             }
         }
@@ -260,16 +260,19 @@
     };
 
     /**
-     * Detects the capitalization pattern of a string
+     * Detects the capitalization pattern of a string: 'all-caps', 'title-case'
+     * or 'lower-case' for each hyphen-separated part, so "Тель-Авив" is
+     * ['title-case', 'title-case'].
      * @param {string} text - The text to analyze
-     * @returns {string} 'all-caps', 'title-case', or 'lower-case'
+     * @returns {string[]} One pattern per part
      */
     window.RLTKUtils.detectCapitalization = function(text) {
-        if (!text) return 'lower-case';
-        // A one-letter capital ("В субботу") is title case, not all caps.
-        if (text.length > 1 && text === text.toUpperCase() && text !== text.toLowerCase()) return 'all-caps';
-        if (text[0] === text[0].toUpperCase() && text.slice(1) === text.slice(1).toLowerCase()) return 'title-case';
-        return 'lower-case';
+        return (text || '').split('-').map(part => {
+            // A one-letter capital ("В субботу") is title case, not all caps.
+            if (part.length > 1 && part === part.toUpperCase() && part !== part.toLowerCase()) return 'all-caps';
+            if (part && part[0] === part[0].toUpperCase() && part.slice(1) === part.slice(1).toLowerCase()) return 'title-case';
+            return 'lower-case';
+        });
     };
 
     /**
@@ -327,22 +330,24 @@
     window.RLTKUtils.spanCohorts = new WeakMap();
 
     /**
-     * Applies a capitalization pattern to a string
+     * Applies a pattern from detectCapitalization to a string, part by part.
+     * Parts beyond the pattern's last one take its last pattern.
      * @param {string} text - The text to modify
-     * @param {string} pattern - The pattern to apply ('all-caps', 'title-case', 'lower-case')
+     * @param {string[]} pattern - The patterns of the parts
      * @returns {string} The modified text
      */
     window.RLTKUtils.matchCapitalization = function(text, pattern) {
         if (!text) return text;
-        switch (pattern) {
-            case 'all-caps':
-                return text.toUpperCase();
-            case 'title-case':
-                return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
-            case 'lower-case':
-            default:
-                return text.toLowerCase();
-        }
+        return text.split('-').map((part, i) => {
+            switch (pattern[Math.min(i, pattern.length - 1)]) {
+                case 'all-caps':
+                    return part.toUpperCase();
+                case 'title-case':
+                    return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+                default:
+                    return part.toLowerCase();
+            }
+        }).join('-');
     };
 
     /**

@@ -113,6 +113,19 @@ test.describe('Multiple-choice and cloze items', () => {
     expect(options.filter(o => o !== o[0] + o.slice(1).toLowerCase())).toEqual([]);
   });
 
+  test('multiple-choice options copy the case of each part of a proper noun', async ({ page, browserContext, extensionId }, testInfo) => {
+    await start({ page, browserContext, extensionId, testInfo }, 'nouns', 'mc', '.ʁ-noun-mc');
+    const { proper, hyphenated, 'all-caps': caps } = await mcOptions(page, 'ʁ-noun-mc', ['proper', 'hyphenated', 'all-caps']);
+    expect(proper).toContain('Москве');
+    expect(proper.filter(o => !o.startsWith('Москв'))).toEqual([]);
+    // "Тель-Авив": each part keeps its capital, and the answer appears once.
+    expect(hyphenated).toContain('Тель-Авив');
+    expect(hyphenated.filter(o => !o.startsWith('Тель-Авив'))).toEqual([]);
+    expect(new Set(hyphenated.map(o => o.toLowerCase())).size).toBe(hyphenated.length);
+    expect(caps).toContain('НОВОСТИ');
+    expect(caps.filter(o => o !== o.toUpperCase())).toEqual([]);
+  });
+
   test('adjective cloze prompts with the lemma and accepts the right form', async ({ page, browserContext, extensionId }, testInfo) => {
     await start({ page, browserContext, extensionId, testInfo }, 'adjectives', 'cloze', '.ʁ-adjective-cloze');
     const item = page.locator('#adjective .ʁ-adjective-cloze');
