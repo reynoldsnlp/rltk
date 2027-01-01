@@ -19,7 +19,7 @@
     transition: background-color 0.2s ease;
 }
 .ʁ-click-green:hover, .ʁ-click-red:hover {
-    background-color: rgba(255, 255, 0, 0.1);
+    background-color: var(--rltk-click-hover);
 }
 .ʁ-click-green.clicked {
     background-color: var(--rltk-right);
@@ -30,10 +30,21 @@
 
 /* Colors RLTK puts on a page. The side panel's activity guide loads this file
    too, so its legend shows exactly these. Green and red mean right and wrong
-   only; topic highlights use other colors. */
+   only; topic highlights use other colors. Code that sets colors inline uses
+   these variables too (inline, so site styles can't override them). */
 :root {
     --rltk-right: rgba(0, 255, 0, 0.3);
+    --rltk-right-border: #4caf50;
     --rltk-wrong: rgba(255, 0, 0, 0.3);
+    --rltk-wrong-border: #f44336;
+    --rltk-click-hover: rgba(255, 255, 0, 0.1);
+    --rltk-exercise: rgba(255, 255, 0, 0.3);
+    --rltk-exercise-focus: rgba(255, 255, 0, 0.5);
+    --rltk-exercise-border: #ccc;
+    --rltk-hint-text: #666;
+    --rltk-vowel-hover: rgba(0, 0, 0, 0.08);
+    --rltk-selected: #fff3cd;
+    --rltk-grammar: rgba(255, 255, 0, 0.3);
     --rltk-noun: rgba(33, 150, 243, 0.3);
     --rltk-adjective: rgba(156, 39, 176, 0.3);
     --rltk-verb: rgba(0, 150, 136, 0.3);
@@ -44,6 +55,43 @@
     --rltk-perfective: rgba(255, 152, 0, 0.35);
     --rltk-imperfective: rgba(33, 150, 243, 0.3);
     --rltk-phonetic-text: #b35900;
+    --rltk-root: rgba(255, 207, 64, 0.45);
+    --rltk-root-focus: rgba(255, 160, 0, 0.6);
+    --rltk-tooltip: #fff;
+    --rltk-tooltip-border: #ccc;
+    --rltk-tooltip-text: #333;
+}
+/* Elements RLTK adds where the page's text is light, i.e. on a dark
+   background (RLTKUtils.hasLightText). */
+.ʁ-dark {
+    color-scheme: dark; /* menus and text boxes inside draw in dark colors */
+    --rltk-right: rgba(76, 175, 80, 0.5);
+    --rltk-right-border: #81c784;
+    --rltk-wrong: rgba(244, 67, 54, 0.5);
+    --rltk-wrong-border: #e57373;
+    --rltk-click-hover: rgba(255, 255, 0, 0.15);
+    --rltk-exercise: rgba(255, 235, 59, 0.25);
+    --rltk-exercise-focus: rgba(255, 235, 59, 0.4);
+    --rltk-exercise-border: #888;
+    --rltk-hint-text: #bbb;
+    --rltk-vowel-hover: rgba(255, 255, 255, 0.15);
+    --rltk-selected: rgba(255, 193, 7, 0.35);
+    --rltk-grammar: rgba(255, 235, 59, 0.3);
+    --rltk-noun: rgba(100, 181, 246, 0.4);
+    --rltk-adjective: rgba(206, 147, 216, 0.4);
+    --rltk-verb: rgba(77, 182, 172, 0.4);
+    --rltk-gerund: rgba(188, 170, 164, 0.4);
+    --rltk-participle: rgba(121, 134, 203, 0.45);
+    --rltk-preposition: rgba(77, 208, 225, 0.4);
+    --rltk-tense: rgba(92, 107, 192, 0.5);
+    --rltk-perfective: rgba(255, 183, 77, 0.4);
+    --rltk-imperfective: rgba(100, 181, 246, 0.4);
+    --rltk-phonetic-text: #ffb74d;
+    --rltk-root: rgba(255, 202, 40, 0.35);
+    --rltk-root-focus: rgba(255, 160, 0, 0.5);
+    --rltk-tooltip: #2b2b2b;
+    --rltk-tooltip-border: #555;
+    --rltk-tooltip-text: #eee;
 }
 .ʁ-noun { background-color: var(--rltk-noun); }
 .ʁ-adjective { background-color: var(--rltk-adjective); }
@@ -55,3 +103,38 @@
 .ʁ-perfective { background-color: var(--rltk-perfective); }
 .ʁ-imperfective { background-color: var(--rltk-imperfective); }
 .ʁ-phonetic { color: var(--rltk-phonetic-text); font-weight: bold; }
+
+/* Reading tutor: the selected word. */
+.ʁ-reading-tutor.ʁ-highlighted {
+    background-color: var(--rltk-selected);
+    border-bottom: 2px solid #ffc107;
+}
+
+/* Roots: the root of each word, and its meaning on hover. */
+.rltk-root-fragment {
+    background-color: var(--rltk-root);
+    border-bottom: 2px solid rgba(255, 193, 7, 0.9);
+    padding: 0 1px;
+    cursor: help;
+}
+.rltk-root-fragment.rltk-root-muted {
+    background-color: transparent;
+    border-bottom-color: transparent;
+}
+.rltk-root-fragment.rltk-root-focused {
+    background-color: var(--rltk-root-focus);
+    border-bottom-color: rgba(255, 140, 0, 0.95);
+}
+.rltk-root-tooltip {
+    position: absolute;
+    background: var(--rltk-tooltip);
+    border: 1px solid var(--rltk-tooltip-border);
+    padding: 8px 10px;
+    border-radius: 4px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    z-index: 10000;
+    font-size: 13px;
+    color: var(--rltk-tooltip-text);
+    max-width: 260px;
+    text-align: left;
+}

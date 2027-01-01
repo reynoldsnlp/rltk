@@ -145,7 +145,7 @@
                 letterSpan.addEventListener('mouseenter', function() {
                     if (stressState.status === 'known') {
                         this.style.cursor = 'pointer';
-                        this.style.backgroundColor = 'rgba(0,0,0,0.08)';
+                        this.style.backgroundColor = 'var(--rltk-vowel-hover)';
                     } else {
                         this.style.cursor = '';
                         this.style.backgroundColor = '';
@@ -188,7 +188,7 @@
                     const isStressed = hasAcute || isYo;
 
                     if (isStressed) {
-                        this.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
+                        this.style.backgroundColor = 'var(--rltk-right)';
                         letters.forEach(l => l.style.pointerEvents = 'none');
 
                         const capType = window.RLTKUtils.detectCapitalization(originalText);
@@ -202,7 +202,7 @@
                         }, 400);
                     } else {
                         const originalBg = this.style.backgroundColor;
-                        this.style.backgroundColor = 'rgba(255, 0, 0, 0.3)';
+                        this.style.backgroundColor = 'var(--rltk-wrong)';
                         setTimeout(() => {
                             this.style.backgroundColor = originalBg || '';
                         }, 400);

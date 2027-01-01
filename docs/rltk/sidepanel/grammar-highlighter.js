@@ -282,7 +282,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
         let css = '';
         if (tagSelectors.length > 0) {
             const fullSelector = tagSelectors.join('');
-            css = `${fullSelector} { background-color: rgba(255, 255, 0, 0.3); border-bottom: 2px solid #ffc107; }`;
+            css = `${fullSelector} { background-color: var(--rltk-grammar); border-bottom: 2px solid #ffc107; }`;
         }
         if (this.devMode && document.getElementById('highlight-ambiguity')?.checked) {
             css += '.rltk-ambiguous { text-decoration: underline dotted #dc3545 2px; text-underline-offset: 3px; }';

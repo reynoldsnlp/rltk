@@ -244,19 +244,6 @@
 
     // Reading Tutor enhancement function
     window.EnhanceFuncs["reading-tutor-explore"] = function(originalText, cohort, cohortIndex) {
-        // Inject styles if not already present
-        if (!document.getElementById('rltk-reading-tutor-styles')) {
-            const style = document.createElement('style');
-            style.id = 'rltk-reading-tutor-styles';
-            style.textContent = `
-                .ʁ-reading-tutor.ʁ-highlighted {
-                    background-color: #fff3cd;
-                    border-bottom: 2px solid #ffc107;
-                }
-            `;
-            document.head.appendChild(style);
-        }
-
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-reading-tutor`;
         span.textContent = originalText;

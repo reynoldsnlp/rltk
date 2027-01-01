@@ -23,42 +23,6 @@
             .replace(/ё/g, 'е');
     }
 
-    function ensureRootStyles() {
-        if (document.getElementById('rltk-root-styles')) return;
-        const style = document.createElement('style');
-        style.id = 'rltk-root-styles';
-        style.textContent = `
-            .rltk-root-fragment {
-                background-color: rgba(255, 207, 64, 0.45);
-                border-bottom: 2px solid rgba(255, 193, 7, 0.9);
-                padding: 0 1px;
-                cursor: help;
-            }
-            .rltk-root-fragment.rltk-root-muted {
-                background-color: transparent;
-                border-bottom-color: transparent;
-            }
-            .rltk-root-fragment.rltk-root-focused {
-                background-color: rgba(255, 160, 0, 0.6);
-                border-bottom-color: rgba(255, 140, 0, 0.95);
-            }
-            .rltk-root-tooltip {
-                position: absolute;
-                background: #fff;
-                border: 1px solid #ccc;
-                padding: 8px 10px;
-                border-radius: 4px;
-                box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-                z-index: 10000;
-                font-size: 13px;
-                color: #333;
-                max-width: 260px;
-                text-align: left;
-            }
-        `;
-        document.head.appendChild(style);
-    }
-
     function resetRootsSummary() {
         window.RootsSummaryUtils = window.RootsSummaryUtils || {};
         window.RootsSummaryUtils.summary = {};
@@ -168,6 +132,7 @@
 
         const tooltip = document.createElement('div');
         tooltip.className = 'rltk-root-tooltip';
+        if (target.closest('.ʁ-dark')) tooltip.classList.add('ʁ-dark');
         tooltip.textContent = definition;
         document.body.appendChild(tooltip);
 
@@ -293,7 +258,6 @@
     };
 
     window.EnhanceFuncs["roots-color"] = function(originalText, cohort, cohortIndex) {
-        ensureRootStyles();
         const rootReading = findRootReading(cohort);
         if (!rootReading) {
             const span = document.createElement('span');

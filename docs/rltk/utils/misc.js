@@ -62,6 +62,16 @@
     };
 
     /**
+     * Whether `element`'s text is light, so the page shows it on a dark
+     * background. Elements RLTK adds there get the class ʁ-dark (content.css).
+     * Text color works even where the background is an image or gradient.
+     */
+    window.RLTKUtils.hasLightText = function(element) {
+        const [r, g, b] = (getComputedStyle(element).color.match(/[\d.]+/g) || []).map(Number);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 128;
+    };
+
+    /**
      * Creates a responsive width style for form elements based on text length
      * Uses 'ch' units for font-responsive sizing
      */
@@ -74,8 +84,8 @@
      */
     window.RLTKUtils.getBaseFormStyles = function(width, extraStyles = '') {
         return `
-            background-color: rgba(255, 255, 0, 0.3);
-            border: 1px solid #ccc;
+            background-color: var(--rltk-exercise);
+            border: 1px solid var(--rltk-exercise-border);
             border-radius: 3px;
             padding: 2px 4px;
             font-family: inherit;
@@ -139,7 +149,8 @@
     function showSuccess(item, shown, text, cohortIndex) {
         const span = itemSpan('ʁ-correct', text, cohortIndex);
         span.textContent = shown;
-        span.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
+        span.style.backgroundColor = 'var(--rltk-right)';
+        if (item.classList.contains('ʁ-dark')) span.classList.add('ʁ-dark');
         item.replaceWith(span);
     }
 
@@ -186,9 +197,9 @@
                 showSuccess(container, showCorrect ? correct : text, text, cohortIndex);
                 return;
             }
-            select.style.backgroundColor = 'rgba(255, 0, 0, 0.3)';
+            select.style.backgroundColor = 'var(--rltk-wrong)';
             setTimeout(() => {
-                select.style.backgroundColor = 'rgba(255, 255, 0, 0.3)';
+                select.style.backgroundColor = 'var(--rltk-exercise)';
                 select.selectedIndex = 0;
             }, 1000);
         });
@@ -208,7 +219,7 @@
         if (hint) {
             const prompt = document.createElement('span');
             prompt.textContent = `(${hint}) `;
-            prompt.style.cssText = 'color: #666; font-style: italic; font-size: 0.9em; margin-right: 2px;';
+            prompt.style.cssText = 'color: var(--rltk-hint-text); font-style: italic; font-size: 0.9em; margin-right: 2px;';
             wrapper.appendChild(prompt);
         }
         const input = document.createElement('input');
@@ -222,9 +233,9 @@
         const normalize = s => U.removeAccents(s.trim()).toLowerCase();
         const check = () => !input.value.trim() ? '' : normalize(input.value) === normalize(text) ? 'correct' : 'incorrect';
         const colors = {
-            '': ['rgba(255, 255, 0, 0.3)', '#ccc'],
-            correct: ['rgba(0, 255, 0, 0.3)', '#4CAF50'],
-            incorrect: ['rgba(255, 0, 0, 0.3)', '#f44336']
+            '': ['var(--rltk-exercise)', 'var(--rltk-exercise-border)'],
+            correct: ['var(--rltk-right)', 'var(--rltk-right-border)'],
+            incorrect: ['var(--rltk-wrong)', 'var(--rltk-wrong-border)']
         };
         const setState = state => {
             input.dataset.state = state;
@@ -233,7 +244,7 @@
 
         input.addEventListener('input', () => setState(check()));
         input.addEventListener('focus', () => {
-            if (!input.dataset.state) input.style.backgroundColor = 'rgba(255, 255, 0, 0.5)';
+            if (!input.dataset.state) input.style.backgroundColor = 'var(--rltk-exercise-focus)';
         });
         input.addEventListener('blur', () => {
             if (!input.dataset.state) input.style.backgroundColor = colors[''][0];

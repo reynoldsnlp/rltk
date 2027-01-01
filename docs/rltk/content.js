@@ -867,12 +867,21 @@
             }
         }
 
+        // Read every parent's text color before changing the page, so the
+        // browser computes styles once, not once per text node.
+        const lightText = new Map();
+        for (const textNode of nodeModifications.keys()) {
+            const parent = textNode.parentElement;
+            if (parent && !lightText.has(parent)) lightText.set(parent, window.RLTKUtils.hasLightText(parent));
+        }
+
         for (const [textNode, modifications] of nodeModifications) {
             // Sort modifications by start position (descending) to apply from end to beginning
             modifications.sort((a, b) => b.start - a.start);
 
             const parent = textNode.parentNode;
             if (!parent) continue;
+            const dark = lightText.get(parent);
 
             const originalText = textNode.nodeValue;
             const fragment = document.createDocumentFragment();
@@ -891,6 +900,7 @@
 
                 // Use the activity's createSpan method
                 const span = activity.createSpan(originalTokenText, mod.cohort, mod.cohortIndex);
+                if (dark && span && span.nodeType === Node.ELEMENT_NODE) span.classList.add('ʁ-dark');
 
                 // For tokens split across multiple nodes, tell the span which
                 // word it belongs to and where this fragment sits within it.
