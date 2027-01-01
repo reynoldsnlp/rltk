@@ -118,11 +118,14 @@
             r => r.ts.includes('V') && TYPES.some(t => r.ts.includes(t)), EXCLUDED_TAGS);
     }
 
-    window.EnhanceFuncs["participles-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs.participles = function(originalText, cohort) {
         const reading = getParticipleReading(cohort);
-        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return reading && reading.l ? generateParticipleDistractors(reading.l, reading.ts, originalText) : [];
+    };
+
+    window.EnhanceFuncs["participles-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-participle-mc', originalText, cohortIndex,
-            generateParticipleDistractors(reading.l, reading.ts, originalText));
+            options || window.McOptionFuncs.participles(originalText, cohort));
     };
 
     window.EnhanceFuncs["participles-cloze"] = function(originalText, cohort, cohortIndex) {

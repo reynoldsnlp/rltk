@@ -275,21 +275,27 @@
         return span;
     };
 
-    window.EnhanceFuncs["roots-mc"] = function(originalText, cohort, cohortIndex) {
+    // The word's root with a single meaning, which the menu asks about
+    function mcRoot(cohort) {
         const rootReading = findRootReading(cohort);
-        if (!rootReading) return document.createTextNode(originalText);
+        const primaryRoot = rootReading && rootReading.roots.find(entry => !isMultiDefinition(entry.definition));
+        return primaryRoot && { reading: rootReading.reading, primaryRoot };
+    }
 
-        const { reading, roots } = rootReading;
-        const primaryRoot = roots.find(entry => !isMultiDefinition(entry.definition));
-        if (!primaryRoot) return document.createTextNode(originalText);
-        const correctMeaning = stripRootLabel(primaryRoot.definition);
-
-        // Options: the root's meaning first, then other roots' meanings
-        // (deduped here so the minimum-count check sees distinct options)
-        const options = [...new Set(buildDistractorDefinitions(primaryRoot.root, primaryRoot.definition, 4)
+    // Options: the root's meaning first, then four other roots' meanings
+    window.McOptionFuncs.roots = function(originalText, cohort) {
+        const { primaryRoot } = mcRoot(cohort) || {};
+        if (!primaryRoot || !stripRootLabel(primaryRoot.definition)) return [];
+        const options = window.RLTKUtils.uniqueOptions(buildDistractorDefinitions(primaryRoot.root, primaryRoot.definition, 4)
             .map(stripRootLabel)
-            .filter(Boolean))];
-        if (options.length < 5 || !correctMeaning) return document.createTextNode(originalText);
+            .filter(Boolean));
+        return options.length < 5 ? [] : options;
+    };
+
+    window.EnhanceFuncs["roots-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
+        options = options || window.McOptionFuncs.roots(originalText, cohort);
+        if (!options.length) return document.createTextNode(originalText);
+        const { reading, primaryRoot } = mcRoot(cohort);
 
         const container = window.RLTKUtils.mcItem('ʁ-root-mc', originalText, cohortIndex, options,
             { placeholder: `${normalizeText(primaryRoot.root).toUpperCase()}?` });

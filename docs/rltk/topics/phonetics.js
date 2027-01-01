@@ -70,14 +70,8 @@
         if (!vowelFound) return [];
 
         // Convert stress distractors to phonetics
-        const phoneticDistractors = new Set();
-        for (const stressDist of stressDistractors) {
-            const p = await window.generateForms(stressDist, 'g2p');
-            if (p && p.length > 0) {
-                phoneticDistractors.add(p[0]);
-            }
-        }
-        return Array.from(phoneticDistractors);
+        const phonetics = await Promise.all([...stressDistractors].map(d => window.generateForms(d, 'g2p')));
+        return phonetics.filter(p => p && p.length > 0).map(p => p[0]);
     }
 
     // Phonetics enhancement functions
@@ -126,13 +120,15 @@
         return span;
     };
 
-    window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex) {
-        // Options: the transcription, then transcriptions with the stress moved
-        const options = (async () => {
-            const reading = getPhoneticReading(cohort);
-            const correctPhonetic = reading && await getPhonetics(reading.l, reading.ts);
-            return correctPhonetic ? [correctPhonetic, ...await generatePhoneticDistractors(originalText)] : [];
-        })();
-        return window.RLTKUtils.mcItem('ʁ-phonetic-mc', originalText, cohortIndex, options, { showCorrect: true });
+    // Options: the transcription, then transcriptions with the stress moved
+    window.McOptionFuncs.phonetics = async function(originalText, cohort) {
+        const reading = getPhoneticReading(cohort);
+        const correctPhonetic = reading && await getPhonetics(reading.l, reading.ts);
+        return correctPhonetic ? [correctPhonetic, ...await generatePhoneticDistractors(originalText)] : [];
+    };
+
+    window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
+        return window.RLTKUtils.mcItem('ʁ-phonetic-mc', originalText, cohortIndex,
+            options || window.McOptionFuncs.phonetics(originalText, cohort), { showCorrect: true });
     };
 })();

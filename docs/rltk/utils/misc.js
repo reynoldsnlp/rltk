@@ -155,10 +155,19 @@
     }
 
     /**
+     * Options in order, without any that equal an earlier one ignoring case
+     * (a transcription of "Он" and of "он" are the same answer).
+     */
+    window.RLTKUtils.uniqueOptions = function(list) {
+        const seen = new Set();
+        return list.filter(option => !seen.has(option.toLowerCase()) && seen.add(option.toLowerCase()));
+    };
+
+    /**
      * Multiple-choice item for token `text`: a span with class `className`
      * holding a <select>. `options` is an array, or a promise of one, with the
-     * correct answer first; it is deduped and shuffled. With fewer than two
-     * options the span just shows `text`. Picking the correct option replaces
+     * correct answer first; it is deduped (uniqueOptions) and shuffled. With
+     * fewer than two options the span just shows `text`. Picking the correct option replaces
      * the span with a success span showing `text`, or the correct option if
      * `showCorrect` (when the option is not just the token, e.g. its stress).
      * `placeholder` is the select's prompt, and sizes it when given.
@@ -175,7 +184,7 @@
 
         let correct;
         Promise.resolve(options).then(list => {
-            const unique = [...new Set(list)];
+            const unique = U.uniqueOptions(list || []);
             if (unique.length < 2) {
                 container.textContent = text;
                 return;
@@ -383,6 +392,7 @@
     window.EnhanceFuncs = window.EnhanceFuncs || {};
     window.FilterFuncs = window.FilterFuncs || {};
     window.SubFilterFuncs = window.SubFilterFuncs || {};
+    window.McOptionFuncs = window.McOptionFuncs || {};
 
     // Default filters "all"
     window.FilterFuncs.all = function(cohort) {

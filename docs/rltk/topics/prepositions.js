@@ -52,8 +52,8 @@
         'безо': 'без', 'надо': 'над', 'подо': 'под'
     };
 
-    window.EnhanceFuncs["prepositions-mc"] = function(originalText, cohort, cohortIndex) {
-        // Distractors: three other common prepositions
+    // Distractors: three other common prepositions
+    window.McOptionFuncs.prepositions = function(originalText) {
         const U = window.RLTKUtils;
         const base = p => {
             const norm = U.removeAccents(p).toLowerCase();
@@ -62,8 +62,12 @@
         const answer = base(originalText);
         const distractors = U.shuffle(COMMON_PREPOSITIONS.filter(p => base(p) !== answer))
             .slice(0, 3);
-        return U.mcItem('ʁ-preposition-mc', originalText, cohortIndex,
-            U.collectDistractors(originalText, distractors.map(d => [d])));
+        return U.collectDistractors(originalText, distractors.map(d => [d]));
+    };
+
+    window.EnhanceFuncs["prepositions-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
+        return window.RLTKUtils.mcItem('ʁ-preposition-mc', originalText, cohortIndex,
+            options || window.McOptionFuncs.prepositions(originalText, cohort));
     };
 
     window.EnhanceFuncs["prepositions-cloze"] = function(originalText, cohort, cohortIndex) {

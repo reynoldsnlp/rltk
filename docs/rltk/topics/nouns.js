@@ -59,11 +59,14 @@
         return span;
     };
 
-    window.EnhanceFuncs["nouns-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs.nouns = function(originalText, cohort) {
         const reading = getNounReading(cohort);
-        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return reading && reading.l ? generateDistractors(reading.l, reading.ts, originalText) : [];
+    };
+
+    window.EnhanceFuncs["nouns-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-noun-mc', originalText, cohortIndex,
-            generateDistractors(reading.l, reading.ts, originalText));
+            options || window.McOptionFuncs.nouns(originalText, cohort));
     };
 
     window.EnhanceFuncs["nouns-cloze"] = function(originalText, cohort, cohortIndex) {

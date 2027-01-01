@@ -74,6 +74,37 @@ test.describe('Topic logic', () => {
     expect(options).toEqual(['трё\u0301хсот', 'трёхсо\u0301т']);
   });
 
+  test('MC targets only words with at least two distinct options', async ({ page, baseURL }) => {
+    // Он: its only distractor differs from the answer only in case. зюзя: the
+    // generator knows nothing about it. Neither may take дома's place as the
+    // first target (targets are 5 words apart, so only one of these is chosen).
+    const A = '\u0301';
+    await loadTopics(page, baseURL, ['phonetics'], { forms: {
+      'он+Pron+Pers+Sg3+Msc+Nom': [`о${A}н`], [`о${A}н`]: [`о${A}н`], [`О${A}н`]: [`О${A}н`],
+      'дом+N+Msc+Inan+Sg+Gen': [`до${A}ма`], [`до${A}ма`]: [`до${A}мə`], [`дома${A}`]: [`дʌма${A}`],
+    } });
+    await page.evaluate(() => {
+      window.chrome.storage = { local: { get: () => {} }, onChanged: { addListener: () => {} } };
+    });
+    for (const file of ['utils/tokenSelector.js', 'activities.js']) {
+      await page.addScriptTag({ url: `/rltk/${file}` });
+    }
+    const result = await page.evaluate(async () => {
+      const cohorts = [
+        { w: 'Он', rs: [{ l: 'он', ts: ['Pron', 'Pers', 'Sg3', 'Msc', 'Nom'] }] },
+        { w: 'зюзя', rs: [{ l: 'зюзя', ts: ['N', 'Fem', 'Anim', 'Sg', 'Nom'] }] },
+        { w: 'дома', rs: [{ l: 'дом', ts: ['N', 'Msc', 'Inan', 'Sg', 'Gen'] }] },
+      ];
+      const activity = window.ActivityFactory.createActivity({ topic: 'phonetics', filter: 'all', activity: 'mc' });
+      await activity.prepareBatch(cohorts);
+      const targets = cohorts.map((cohort, i) => activity.shouldHighlightToken(cohort, i));
+      const item = activity.createSpan('дома', cohorts[2], 2);
+      await new Promise(resolve => setTimeout(resolve));
+      return [targets, Array.from(item.querySelectorAll('option')).slice(1).map(o => o.value).sort()];
+    });
+    expect(result).toEqual([[false, false, true], ['дʌма\u0301', 'до\u0301мə']]);
+  });
+
   test('phonetics transcribes the reading that matched the topic filter', async ({ page, baseURL }) => {
     await loadTopics(page, baseURL, ['phonetics']);
     const generated = await page.evaluate(async () => {

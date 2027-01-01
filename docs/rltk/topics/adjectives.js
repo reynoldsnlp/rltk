@@ -49,11 +49,14 @@
         return span;
     };
 
-    window.EnhanceFuncs["adjectives-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs.adjectives = function(originalText, cohort) {
         const reading = getAdjectiveReading(cohort);
-        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return reading && reading.l ? generateDistractors(reading.l, reading.ts, originalText) : [];
+    };
+
+    window.EnhanceFuncs["adjectives-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-adjective-mc', originalText, cohortIndex,
-            generateDistractors(reading.l, reading.ts, originalText));
+            options || window.McOptionFuncs.adjectives(originalText, cohort));
     };
 
     window.EnhanceFuncs["adjectives-cloze"] = function(originalText, cohort, cohortIndex) {

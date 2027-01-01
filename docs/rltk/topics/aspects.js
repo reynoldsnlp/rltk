@@ -112,12 +112,15 @@
         return span;
     };
 
-    window.EnhanceFuncs["verb-aspect-pairs-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs["verb-aspect-pairs"] = function(originalText, cohort) {
         const reading = getVerbReading(cohort);
-        if (!reading) return document.createTextNode(originalText);
-        const input = aspectPairInput(reading);
+        const input = reading && aspectPairInput(reading);
+        return input ? window.RLTKUtils.collectDistractors(originalText, [input]) : [];
+    };
+
+    window.EnhanceFuncs["verb-aspect-pairs-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-aspect-mc', originalText, cohortIndex,
-            window.RLTKUtils.collectDistractors(originalText, input ? [input] : []));
+            options || window.McOptionFuncs["verb-aspect-pairs"](originalText, cohort));
     };
 
     window.EnhanceFuncs["verb-aspect-pairs-cloze"] = function(originalText, cohort, cohortIndex) {
@@ -171,11 +174,14 @@
         return cohort.rs && cohort.rs.find(r => r.ts && r.ts.includes('V') && TENSES.some(t => r.ts.includes(t)));
     }
 
-    window.EnhanceFuncs["verb-tense-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs["verb-tense"] = function(originalText, cohort) {
         const reading = getTenseReading(cohort);
-        if (!reading) return document.createTextNode(originalText);
+        return reading ? generateTenseDistractors(reading, originalText) : [];
+    };
+
+    window.EnhanceFuncs["verb-tense-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-tense-mc', originalText, cohortIndex,
-            generateTenseDistractors(reading, originalText));
+            options || window.McOptionFuncs["verb-tense"](originalText, cohort));
     };
 
     window.EnhanceFuncs["verb-tense-cloze"] = function(originalText, cohort, cohortIndex) {

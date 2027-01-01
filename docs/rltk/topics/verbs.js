@@ -55,11 +55,14 @@
         return span;
     };
 
-    window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex) {
+    window.McOptionFuncs.verbs = function(originalText, cohort) {
         const reading = getVerbReading(cohort);
-        if (!reading || !reading.l) return document.createTextNode(originalText);
+        return reading && reading.l ? generateVerbDistractors(reading.l, reading.ts, originalText) : [];
+    };
+
+    window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-verb-mc', originalText, cohortIndex,
-            generateVerbDistractors(reading.l, reading.ts, originalText));
+            options || window.McOptionFuncs.verbs(originalText, cohort));
     };
 
     window.EnhanceFuncs["verbs-cloze"] = function(originalText, cohort, cohortIndex) {

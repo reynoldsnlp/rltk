@@ -111,7 +111,7 @@ class BaseActivity {
      */
     createSpan(originalText, cohort, cohortIndex) {
         const isCorrect = this.isTokenCorrect(cohort, cohortIndex);
-        const element = this.enhanceFunc(originalText, cohort, cohortIndex, isCorrect);
+        const element = this.enhanceFunc(originalText, cohort, cohortIndex, isCorrect, this.mcOptions?.get(cohort));
 
         // Store original text for restoration
         if (element && element.nodeType === Node.ELEMENT_NODE) {
@@ -148,6 +148,25 @@ class TargetedActivity extends BaseActivity {
     constructor(selections) {
         super(selections);
         this.selectedCohorts = new Set();
+        // Multiple choice: the topic's options for each word that has at least
+        // two, built before the batch is highlighted. Only those words are
+        // targets, so a word whose analysis failed or that lacks distractors
+        // doesn't use up a target's place.
+        this.buildOptions = this.activity === 'mc' && window.McOptionFuncs[this.topic];
+        this.mcOptions = new WeakMap();
+    }
+
+    async prepareBatch(cohorts) {
+        await super.prepareBatch(cohorts);
+        if (!this.buildOptions) return;
+        await Promise.all(cohorts.filter(c => c.w && this.matchesFilters(c)).map(async cohort => {
+            try {
+                const options = window.RLTKUtils.uniqueOptions(await this.buildOptions(cohort.w, cohort) || []);
+                if (options.length >= 2) this.mcOptions.set(cohort, options);
+            } catch (e) {
+                console.error(`[RLTK] Failed to build options for ${cohort.w}:`, e);
+            }
+        }));
     }
 
     /**
@@ -155,7 +174,7 @@ class TargetedActivity extends BaseActivity {
      * Uses TokenSelector to space out targets appropriately.
      */
     shouldHighlightToken(cohort, cohortIndex) {
-        if (!this.matchesFilters(cohort)) {
+        if (!this.matchesFilters(cohort) || (this.buildOptions && !this.mcOptions.has(cohort))) {
             return false;
         }
 

@@ -338,36 +338,20 @@
         return distractors;
     }
 
-    window.EnhanceFuncs["word-stress-mc"] = function(originalText, cohort, cohortIndex) {
-        const container = document.createElement('span');
-        container.className = `ʁ ʁ${cohortIndex} ʁ-stress-mc`;
-        container.textContent = originalText;
+    // Options: the stressed form first, then each other vowel stressed. Words
+    // whose stress is ambiguous or unknown get none, and so does an unmarked
+    // form (a clitic like "на"): it has no stress to ask about.
+    window.McOptionFuncs["word-stress"] = async function(originalText, cohort) {
+        const analysis = await analyzeStress(originalText, cohort);
+        if (analysis.status !== 'unambiguous' || !/[\u0301ёЁ]/.test(analysis.form)) return [];
+        const capType = window.RLTKUtils.detectCapitalization(originalText);
+        return [analysis.form, ...generateStressDistractors(analysis.form)]
+            .map(form => window.RLTKUtils.matchCapitalization(form, capType));
+    };
 
-        (async () => {
-            const analysis = await analyzeStress(originalText, cohort);
-
-            if (analysis.status !== 'unambiguous') {
-                // If ambiguous or unknown, just leave as text
-                if (analysis.status === 'ambiguous') {
-                     container.style.cursor = 'help';
-                     container.title = createAmbiguousTooltip(analysis);
-                } else if (analysis.status === 'unknown') {
-                     container.style.cursor = 'help';
-                }
-                return;
-            }
-
-            // Options: the stressed form first, then each other vowel stressed.
-            // An unmarked form (a clitic like "на") has no stress to ask about.
-            const correctForm = analysis.form;
-            if (!/[\u0301ёЁ]/.test(correctForm)) return;
-            const capType = window.RLTKUtils.detectCapitalization(originalText);
-            const options = [correctForm, ...generateStressDistractors(correctForm)]
-                .map(form => window.RLTKUtils.matchCapitalization(form, capType));
-            container.replaceWith(window.RLTKUtils.mcItem('ʁ-stress-mc', originalText, cohortIndex, options, { showCorrect: true }));
-        })();
-
-        return container;
+    window.EnhanceFuncs["word-stress-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
+        return window.RLTKUtils.mcItem('ʁ-stress-mc', originalText, cohortIndex,
+            options || window.McOptionFuncs["word-stress"](originalText, cohort), { showCorrect: true });
     };
 
 })();
