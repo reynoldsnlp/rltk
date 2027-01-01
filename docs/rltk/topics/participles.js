@@ -125,7 +125,7 @@
 
     window.EnhanceFuncs["participles-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-participle-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs.participles(originalText, cohort));
+            options || window.McOptionFuncs.participles(originalText, cohort), { hint: getParticipleReading(cohort)?.l });
     };
 
     window.EnhanceFuncs["participles-cloze"] = function(originalText, cohort, cohortIndex) {

@@ -7,6 +7,10 @@
     border-bottom: none;
     box-shadow: inset 0 -2px 0 #ffc107;
 }
+/* Exercise items (menus, blanks, answered words) are not clickable words. */
+.ʁ-item:hover {
+    box-shadow: none;
+}
 /* Wrapped but not clickable (e.g. Arabic numerals in Reading Tutor) */
 .ʁ-inert {
     cursor: auto !important;
@@ -40,7 +44,7 @@
     --rltk-click-hover: rgba(255, 255, 0, 0.1);
     --rltk-exercise: rgba(255, 255, 0, 0.3);
     --rltk-exercise-focus: rgba(255, 255, 0, 0.5);
-    --rltk-exercise-border: #ccc;
+    --rltk-exercise-border: #a89a3c;
     --rltk-hint-text: #666;
     --rltk-vowel-hover: rgba(0, 0, 0, 0.08);
     --rltk-selected: #fff3cd;
@@ -72,7 +76,7 @@
     --rltk-click-hover: rgba(255, 255, 0, 0.15);
     --rltk-exercise: rgba(255, 235, 59, 0.25);
     --rltk-exercise-focus: rgba(255, 235, 59, 0.4);
-    --rltk-exercise-border: #888;
+    --rltk-exercise-border: #b0a550;
     --rltk-hint-text: #bbb;
     --rltk-vowel-hover: rgba(255, 255, 255, 0.15);
     --rltk-selected: rgba(255, 193, 7, 0.35);

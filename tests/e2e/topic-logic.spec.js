@@ -65,13 +65,15 @@ test.describe('Topic logic', () => {
 
   test('stress MC keeps an unstressed ё when the form has an acute', async ({ page, baseURL }) => {
     await loadTopics(page, baseURL, ['stress'], { forms: { 'трёхсотый+Num': ['трёхсо\u0301т'] } });
-    const options = await page.evaluate(async () => {
+    const result = await page.evaluate(async () => {
       document.body.appendChild(window.EnhanceFuncs['word-stress-mc']('трёхсот', { rs: [{ l: 'трёхсотый', ts: ['Num'] }] }, 0));
       await new Promise(resolve => setTimeout(resolve));
-      return Array.from(document.querySelectorAll('.ʁ-stress-mc option')).slice(1).map(o => o.value).sort();
+      const [prompt, ...options] = Array.from(document.querySelectorAll('.ʁ-stress-mc option'));
+      return [prompt.textContent, options.map(o => o.value).sort()];
     });
-    // Not "трехсо́т": that is the answer's stress with ё written as е.
-    expect(options).toEqual(['трё\u0301хсот', 'трёхсо\u0301т']);
+    // The prompt is the word itself (#129). Not "трехсо́т" among the options:
+    // that is the answer's stress with ё written as е.
+    expect(result).toEqual(['? (трёхсот)', ['трё\u0301хсот', 'трёхсо\u0301т']]);
   });
 
   test('capitalization is copied letter by letter from parts with capitals inside them', async ({ page, baseURL }) => {

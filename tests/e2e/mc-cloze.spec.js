@@ -126,6 +126,15 @@ test.describe('Multiple-choice and cloze items', () => {
     expect(caps.filter(o => o !== o.toUpperCase())).toEqual([]);
   });
 
+  test('multiple-choice menus name the dictionary form, and hovering one does not underline it', async ({ page, browserContext, extensionId }, testInfo) => {
+    await start({ page, browserContext, extensionId, testInfo }, 'nouns', 'mc', '.ʁ-noun-mc');
+    await mcOptions(page, 'ʁ-noun-mc', ['proper']);
+    const item = page.locator('#proper .ʁ-noun-mc');
+    await expect(item.locator('option').first()).toHaveText('? (Москва)');
+    await item.hover();
+    expect(await item.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+  });
+
   test('adjective cloze prompts with the lemma and accepts the right form', async ({ page, browserContext, extensionId }, testInfo) => {
     await start({ page, browserContext, extensionId, testInfo }, 'adjectives', 'cloze', '.ʁ-adjective-cloze');
     const item = page.locator('#adjective .ʁ-adjective-cloze');

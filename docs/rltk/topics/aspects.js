@@ -119,23 +119,23 @@
     };
 
     window.EnhanceFuncs["verb-aspect-pairs-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
+        const reading = getVerbReading(cohort);
         return window.RLTKUtils.mcItem('ʁ-aspect-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs["verb-aspect-pairs"](originalText, cohort));
+            options || window.McOptionFuncs["verb-aspect-pairs"](originalText, cohort), { hint: reading && pairHint(reading.l) });
     };
 
     window.EnhanceFuncs["verb-aspect-pairs-cloze"] = function(originalText, cohort, cohortIndex) {
         const reading = getVerbReading(cohort);
         if (!reading) return document.createTextNode(originalText);
-        // Hint: the aspect pair, imperfective first
-        const lemma = reading.l;
-        let pairHint = '';
-        if (impfToPerfMap.get(lemma)) {
-            pairHint = `${lemma}/${impfToPerfMap.get(lemma)}`;
-        } else if (perfToImpfMap.get(lemma)) {
-            pairHint = `${perfToImpfMap.get(lemma)}/${lemma}`;
-        }
-        return window.RLTKUtils.clozeItem('ʁ-aspect-cloze', originalText, cohortIndex, pairHint);
+        return window.RLTKUtils.clozeItem('ʁ-aspect-cloze', originalText, cohortIndex, pairHint(reading.l));
     };
+
+    // The verb's aspect pair, imperfective first ("читать/прочитать"), or ''
+    function pairHint(lemma) {
+        const pair = impfToPerfMap.get(lemma) ? `${lemma}/${impfToPerfMap.get(lemma)}`
+            : perfToImpfMap.get(lemma) ? `${perfToImpfMap.get(lemma)}/${lemma}` : '';
+        return window.RLTKUtils.stripStress(pair);
+    }
 
     // Generator input for the same form of the verb's aspect partner
     // (Impf <-> Perf, and Prs <-> Fut), or null if it has none.
@@ -181,7 +181,7 @@
 
     window.EnhanceFuncs["verb-tense-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-tense-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs["verb-tense"](originalText, cohort));
+            options || window.McOptionFuncs["verb-tense"](originalText, cohort), { hint: getTenseReading(cohort)?.l });
     };
 
     window.EnhanceFuncs["verb-tense-cloze"] = function(originalText, cohort, cohortIndex) {

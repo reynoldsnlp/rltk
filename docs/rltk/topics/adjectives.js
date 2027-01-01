@@ -56,7 +56,7 @@
 
     window.EnhanceFuncs["adjectives-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-adjective-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs.adjectives(originalText, cohort));
+            options || window.McOptionFuncs.adjectives(originalText, cohort), { hint: getAdjectiveReading(cohort)?.l });
     };
 
     window.EnhanceFuncs["adjectives-cloze"] = function(originalText, cohort, cohortIndex) {

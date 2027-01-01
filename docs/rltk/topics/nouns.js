@@ -66,7 +66,7 @@
 
     window.EnhanceFuncs["nouns-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-noun-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs.nouns(originalText, cohort));
+            options || window.McOptionFuncs.nouns(originalText, cohort), { hint: getNounReading(cohort)?.l });
     };
 
     window.EnhanceFuncs["nouns-cloze"] = function(originalText, cohort, cohortIndex) {

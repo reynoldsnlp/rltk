@@ -133,12 +133,27 @@
         return hasYo(options[0]) && options.slice(1).some(hasYo) ? options : options.map(U.removeAccents);
     };
 
+    // A colored <select> loses most of its native look, so draw one that reads
+    // as a drop-down: a down arrow in the text color (which suits both
+    // palettes) and a pointer cursor.
+    const SELECT_STYLES = `
+        appearance: none;
+        cursor: pointer;
+        color: inherit;
+        padding-right: 1.5em;
+        background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+            linear-gradient(135deg, currentColor 50%, transparent 50%);
+        background-position: right 0.85em center, right 0.5em center;
+        background-size: 0.35em 0.35em;
+        background-repeat: no-repeat;
+    `;
+
     /**
      * Creates the span for an exercise item that replaces token `text`.
      */
     function itemSpan(className, text, cohortIndex) {
         const span = document.createElement('span');
-        span.className = `ʁ ʁ${cohortIndex} ${className}`;
+        span.className = `ʁ ʁ${cohortIndex} ʁ-item ${className}`;
         span.dataset.originalText = text;
         return span;
     }
@@ -170,16 +185,20 @@
      * fewer than two options the span just shows `text`. Picking the correct option replaces
      * the span with a success span showing `text`, or the correct option if
      * `showCorrect` (when the option is not just the token, e.g. its stress).
-     * `placeholder` is the select's prompt, and sizes it when given.
+     * The select's prompt is `placeholder`, or "? (hint)": the token when it
+     * isn't the answer (its stress), or else its dictionary form.
      */
-    window.RLTKUtils.mcItem = function(className, text, cohortIndex, options, { showCorrect = false, placeholder } = {}) {
+    window.RLTKUtils.mcItem = function(className, text, cohortIndex, options, { showCorrect = false, placeholder, hint } = {}) {
         const U = window.RLTKUtils;
         const container = itemSpan(className, text, cohortIndex);
         const select = document.createElement('select');
-        const width = placeholder ? U.getResponsiveWidth(placeholder, 1) : U.getResponsiveWidth(text);
-        select.style.cssText = U.getBaseFormStyles(width, 'margin-left: 1.2ch;');
+        const prompt = placeholder || (hint ? `? (${hint})` : '?');
+        // Wide enough for the prompt and, unless a placeholder says what the
+        // options are, for forms of the token.
+        const width = `${Math.max(prompt.length + 5, placeholder ? 0 : text.length + 6, 8)}ch`;
+        select.style.cssText = U.getBaseFormStyles(width, SELECT_STYLES);
         U.addStopPropagationListeners(select);
-        select.add(new Option(placeholder || '?', ''));
+        select.add(new Option(prompt, ''));
         container.appendChild(select);
 
         let correct;

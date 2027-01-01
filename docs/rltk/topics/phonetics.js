@@ -129,6 +129,6 @@
 
     window.EnhanceFuncs["phonetics-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-phonetic-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs.phonetics(originalText, cohort), { showCorrect: true });
+            options || window.McOptionFuncs.phonetics(originalText, cohort), { showCorrect: true, hint: originalText });
     };
 })();

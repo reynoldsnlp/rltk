@@ -62,7 +62,7 @@
 
     window.EnhanceFuncs["verbs-mc"] = function(originalText, cohort, cohortIndex, isCorrect, options) {
         return window.RLTKUtils.mcItem('ʁ-verb-mc', originalText, cohortIndex,
-            options || window.McOptionFuncs.verbs(originalText, cohort));
+            options || window.McOptionFuncs.verbs(originalText, cohort), { hint: getVerbReading(cohort)?.l });
     };
 
     window.EnhanceFuncs["verbs-cloze"] = function(originalText, cohort, cohortIndex) {
