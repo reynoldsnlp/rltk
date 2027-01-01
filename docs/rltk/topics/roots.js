@@ -303,7 +303,7 @@
 
         const wordSpan = buildRootHighlightedSpan(originalText, [primaryRoot], false);
         wordSpan.classList.add('rltk-root-mc-word');
-        container.prepend(wordSpan);
+        container.prepend(wordSpan, '\u00a0'); // the word and its menu stay on one line
 
         const rootHighlight = wordSpan.querySelector('.rltk-root-fragment');
         if (rootHighlight) {

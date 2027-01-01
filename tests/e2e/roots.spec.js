@@ -92,6 +92,8 @@ test.describe('Roots Activities', () => {
     const mcContainer = page.locator('.ʁ-root-mc').first();
     await expect(mcContainer).toBeVisible({ timeout: 30000 });
     await expect(mcContainer).toContainText('Болт');
+    // A no-break space separates the word from its menu.
+    expect(await mcContainer.evaluate(el => el.querySelector('select').previousSibling.nodeValue)).toBe('\u00a0');
 
     const options = await mcContainer.locator('select option').allTextContents();
     const optionText = options.join(' | ');
