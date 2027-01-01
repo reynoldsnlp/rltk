@@ -131,7 +131,8 @@ test.describe('Word Stress Activity', () => {
 
     const normalize = (c) => c === 'auto' ? 'default' : c;
 
-    expect(normalize(cursors.byWord.dom)).toBe('default');
+    // One-vowel words have no stress to learn (#135).
+    expect(cursors.byWord.dom).toBeNull();
     expect(normalize(cursors.byWord.knigu)).toBe('default');
     expect(normalize(cursors.byWord.skrambler)).toBe('not-allowed');
 
@@ -440,7 +441,8 @@ test.describe('Word Stress Activity', () => {
 
     const normalize = (c) => c === 'auto' ? 'default' : c;
 
-    expect(normalize(cursors.byWord.dom)).toBe('default');
+    // One-vowel words have no stress to learn (#135).
+    expect(cursors.byWord.dom).toBeNull();
     expect(normalize(cursors.byWord.knigu)).toBe('default');
     expect(normalize(cursors.byWord.skrambler)).toBe('not-allowed');
 

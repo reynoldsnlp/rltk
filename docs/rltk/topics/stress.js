@@ -12,8 +12,12 @@
     'use strict';
 
     // Word stress filter function
+    // Words with one vowel have no stress to learn (#135)
     window.FilterFuncs["word-stress"] = function(cohort) {
         if (!cohort.rs || cohort.rs.length === 0) {
+            return false;
+        }
+        if ((String(cohort.w).match(/[аеёиоуыэюя]/gi) || []).length < 2) {
             return false;
         }
         // Exclude punctuation
@@ -122,7 +126,10 @@
     };
 
     // 2. Click Activity: Split into letters, click vowel to check stress
-    window.EnhanceFuncs["word-stress-click"] = function(originalText, cohort, cohortIndex) {
+    window.EnhanceFuncs["word-stress-click"] = function(originalText, cohort, cohortIndex, isCorrect) {
+        // Click activities wrap every word; only those the filter passes
+        // have a stress to find (not one-vowel words or punctuation).
+        if (!isCorrect) return document.createTextNode(originalText);
         const container = document.createElement('span');
         container.className = `ʁ ʁ${cohortIndex} ʁ-stress-click`;
 

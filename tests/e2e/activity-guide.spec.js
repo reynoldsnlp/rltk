@@ -66,12 +66,14 @@ test.describe('Activity guide', () => {
     }).toEqual(legend);
   });
 
-  test('an unstressed word has no vowel to click', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('an unstressed word has no vowel to click, and a one-vowel word is not a target', async ({ page, browserContext, extensionId }, testInfo) => {
     const sidePanelPage = await openActivities({ page, browserContext, extensionId }, testInfo, 'stress.html');
     await startActivity(sidePanelPage, 'word-stress', 'click');
-    const za = page.locator('.ʁ-stress-click', { hasText: /^за$/ });
-    await expect(za).toHaveClass(/ʁ-inert/);
-    await za.locator('.letter').click();
-    expect(await za.locator('.letter').evaluate(el => el.style.backgroundColor)).toBe('');
+    const obo = page.locator('.ʁ-stress-click', { hasText: /^обо$/ });
+    await expect(obo).toHaveClass(/ʁ-inert/);
+    await obo.locator('.letter').first().click();
+    expect(await obo.locator('.letter').first().evaluate(el => el.style.backgroundColor)).toBe('');
+    await expect(page.locator('.ʁ-stress-click', { hasText: /^муку$/ })).toHaveCount(1);
+    await expect(page.locator('.ʁ-stress-click', { hasText: /^(за|дом)$/ })).toHaveCount(0);
   });
 });

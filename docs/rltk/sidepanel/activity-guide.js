@@ -77,10 +77,10 @@ const RLTK_ACTIVITY_GUIDE = {
         cloze: { task: 'Type the verb in the form that matches its subject; the gray hint is its infinitive.', tip: 'Present and future: person and number. Past: gender and number.' },
     },
     'word-stress': {
-        color: { task: 'Stress marks are added to each word.', legend: RLTK_STRESS_CURSORS },
-        click: { task: 'Click the vowel that carries the stress.', tip: 'Short words such as в, на, за are unstressed, so they have nothing to click.', how: 'Right: it turns green and the stress is shown. Wrong: it flashes red; try again.', legend: RLTK_STRESS_CURSORS },
-        mc: { task: 'Pick where the stress falls in each word.', tip: 'Words whose stress is unknown or ambiguous are left as they are.' },
-        hover: { task: 'Hover over a word to see its stress.', legend: RLTK_STRESS_CURSORS },
+        color: { task: 'Stress marks are added to each word of more than one syllable.', legend: RLTK_STRESS_CURSORS },
+        click: { task: 'Click the vowel that carries the stress.', tip: 'One-syllable words are skipped. A few longer words, such as обо, are unstressed, so they have nothing to click.', how: 'Right: it turns green and the stress is shown. Wrong: it flashes red; try again.', legend: RLTK_STRESS_CURSORS },
+        mc: { task: 'Pick where the stress falls in each word.', tip: 'One-syllable words, and words whose stress is unknown or ambiguous, are left as they are.' },
+        hover: { task: 'Hover over a word of more than one syllable to see its stress.', legend: RLTK_STRESS_CURSORS },
     },
 };
 
