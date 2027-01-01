@@ -1118,7 +1118,7 @@
                 const isUnknown = (r) => ((r && r.ts) || []).includes('?');
 
                 // For each analyzable token return its surface form plus its CG3-disambiguated
-                // candidate readings {lemma, pos}; the side panel resolves the reading
+                // candidate readings {lemma, pos, prop} (prop: a proper noun); the side panel resolves the reading
                 // (frequency tie-break), tracks surface capitalization, and aggregates counts,
                 // since only it holds the reference frequency dictionary.
                 const tokens = [];
@@ -1139,7 +1139,7 @@
                     const readings = window.RLTKUtils.spanCohorts.get(span)?.rs || [];
                     const candidates = readings
                         .filter(r => !isUnknown(r))
-                        .map(r => ({ lemma: r && (r.l || r.lemma), pos: firstPos(r) }))
+                        .map(r => ({ lemma: r && (r.l || r.lemma), pos: firstPos(r), prop: ((r && r.ts) || []).includes('Prop') }))
                         .filter(c => keepLemma(c.lemma));
 
                     // No analyzable reading -> unanalyzable token; exclude it rather than

@@ -272,6 +272,35 @@ test.describe('Reading Tutor vocabulary', () => {
     expect(counts[4] || 0).toBeGreaterThanOrEqual(counts[5] || 0);
   });
 
+  test('picks the common lemma, rates missing words as the rarest, and does not rate names or abbreviations', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'reading-tutor-mutation.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+
+    await addReadingTutorSpans(serviceWorker, tabId, [
+      // The reference lists "именно" as a particle, not an adverb, so only its
+      // lemma total shows it is far more common than "именной".
+      ['именно', [{ l: 'именно', ts: ['Adv'] }, { l: 'именной', ts: ['A', 'Neu', 'Sg', 'Pred'] }]],
+      ['Нафанаил', [{ l: 'Нафанаил', ts: ['N', 'Prop', 'Sem/Ant', 'Msc', 'Anim', 'Sg', 'Nom'] }]],
+      ['км²', [{ l: 'км²', ts: ['Abbr'] }]],
+      // "шарашка" has the list's lowest frequency; "зюзяблик" is not in it.
+      ['шарашка', [{ l: 'шарашка', ts: ['N', 'Fem', 'Inan', 'Sg', 'Nom'] }]],
+      ['зюзяблик', [{ l: 'зюзяблик', ts: ['N', 'Msc', 'Anim', 'Sg', 'Nom'] }]],
+    ]);
+    await sidePanelPage.locator('.sub-tab-button[data-subtab="vocabulary"]').click();
+    const row = word => sidePanelPage.locator('#vocabulary-table-body tr', { has: sidePanelPage.locator('td', { hasText: new RegExp(`^${word}$`) }) });
+    await expect(row('зюзяблик')).toHaveCount(1, { timeout: 15000 });
+
+    await expect(row('именно').locator('.vocab-pos-cell')).toHaveText('adverb');
+    await expect(row('именной')).toHaveCount(0);
+    for (const [word, kind] of [['Нафанаил', 'name'], ['км', 'abbreviation']]) {
+      await expect(row(word).locator('.vocab-pos-cell')).toHaveText(kind);
+      await expect(row(word).locator('.vocab-significance-cell')).toHaveText('–');
+    }
+    const ll = word => row(word).locator('.vocab-significance-cell').getAttribute('data-ll');
+    expect(await ll('зюзяблик')).toBe(await ll('шарашка'));
+  });
+
   test('filters out numerals and punctuation tokens', async ({ page, browserContext, extensionId, serviceWorker }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/reading-tutor-mutation.html`;

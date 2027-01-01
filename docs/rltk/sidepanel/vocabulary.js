@@ -26,19 +26,24 @@ Object.assign(RussianToolsSidePanel.prototype, {
      * a lemma's POS category (e.g. `почему`/`куда` are Pron in frqc but Adv in gt-desc, `также`
      * is Pcle vs CC). A strict lemma+POS lookup would then miss and wrongly treat a common
      * word as out-of-vocabulary, inflating its significance.
+     * Also finds the list's lowest frequency, which words missing from the list get:
+     * they are rarer than anything in it, but a frequency of 0 would rank them first.
      */
     indexFreqDict() {
         const lemmaTotals = {};
         let total = 0;
+        let floor = Infinity;
         for (const [key, value] of Object.entries(this.freqDict)) {
             const v = Number(value) || 0;
             total += v;
+            if (v > 0) floor = Math.min(floor, v);
             const plus = key.lastIndexOf('+');
             const lemma = plus === -1 ? key : key.slice(0, plus);
             lemmaTotals[lemma] = (lemmaTotals[lemma] || 0) + v;
         }
         this.freqDictTotal = total;
         this.freqLemmaTotals = lemmaTotals;
+        this.freqFloor = Number.isFinite(floor) ? floor : 0;
     },
 
     async loadTranslations() {
@@ -532,11 +537,13 @@ Object.assign(RussianToolsSidePanel.prototype, {
     },
 
     assignVocabularyStars(rows) {
+        // Names and abbreviations get no stars (0), so they don't take the top ones.
         rows.forEach(row => {
-            row.keywordStars = 1;
+            row.keywordStars = row.kind ? 0 : 1;
         });
 
         const ranked = rows
+            .filter(row => !row.kind)
             .map(row => ({ row, value: Number(row.ll) || 0 }))
             .filter(item => Number.isFinite(item.value))
             .sort((a, b) => (b.value - a.value) || a.row.lemma.localeCompare(b.row.lemma, 'ru'));
@@ -698,12 +705,19 @@ Object.assign(RussianToolsSidePanel.prototype, {
             tr.appendChild(freqCell);
 
             const llCell = document.createElement('td');
-            const stars = Math.max(1, Math.min(5, Number(row.keywordStars) || 1));
             llCell.className = 'vocab-significance-cell';
             llCell.dataset.ll = this.formatVocabularyLogLikelihood(row.ll);
-            llCell.textContent = this.renderVocabularyStars(stars);
-            llCell.setAttribute('aria-label', `${stars} of 5 significance stars`);
-            llCell.title = `${stars} of 5 significance stars`;
+            if (row.kind) {
+                const label = `Not rated: ${row.kind}s are not ranked for significance`;
+                llCell.textContent = '–';
+                llCell.setAttribute('aria-label', label);
+                llCell.title = label;
+            } else {
+                const stars = Math.max(1, Math.min(5, Number(row.keywordStars) || 1));
+                llCell.textContent = this.renderVocabularyStars(stars);
+                llCell.setAttribute('aria-label', `${stars} of 5 significance stars`);
+                llCell.title = `${stars} of 5 significance stars`;
+            }
             tr.appendChild(llCell);
 
             tbody.appendChild(tr);
@@ -761,45 +775,55 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
         await this.loadTranslations();
 
-        // Resolve each token to a single reading (highest reference frequency wins when
-        // CG3 leaves more than one) and aggregate counts by lemma+canonical-POS. Track the
-        // surface capitalization so a lemma whose every occurrence shares one shape (e.g. a
-        // proper noun always Title-cased) can be displayed in that shape.
+        // Resolve each token to a single reading when CG3 leaves more than one: the more
+        // common lemma wins (its total across POS, since the reference and the analyzer
+        // often disagree on POS: "именно" is Adv here but a particle there, so a strict
+        // lemma+POS lookup would pick the rare "именной"), then the more common POS of it.
+        // Aggregate counts by lemma+canonical-POS. Track the surface capitalization so a
+        // lemma whose every occurrence shares one shape (e.g. a proper noun always
+        // Title-cased) can be displayed in that shape.
+        const lemmaTotals = this.freqLemmaTotals || {};
+        const normalize = l => F ? F.normalizeLemma(l) : String(l || '').toLowerCase();
+        const score = c => {
+            const key = F ? F.freqKey(c.lemma, c.pos) : null;
+            return [Number(lemmaTotals[normalize(c.lemma)]) || 0, key ? (Number(freqDict[key]) || 0) : 0];
+        };
         const agg = new Map();
         tokens.forEach(token => {
             const readings = token && Array.isArray(token.readings) ? token.readings : null;
             if (!readings || readings.length === 0) return;
             let best = readings[0];
-            let bestFreq = -1;
-            for (const c of readings) {
-                const key = F ? F.freqKey(c.lemma, c.pos) : null;
-                const freq = key ? (Number(freqDict[key]) || 0) : 0;
-                if (freq > bestFreq) {
-                    bestFreq = freq;
+            let bestScore = score(best);
+            for (const c of readings.slice(1)) {
+                const s = score(c);
+                if (s[0] > bestScore[0] || (s[0] === bestScore[0] && s[1] > bestScore[1])) {
+                    bestScore = s;
                     best = c;
                 }
             }
-            const lemma = F ? F.normalizeLemma(best.lemma) : String(best.lemma || '').toLowerCase();
+            const lemma = normalize(best.lemma);
             const canonPos = F ? F.canonicalPos(best.pos) : null;
             const key = canonPos ? `${lemma}+${canonPos}` : lemma;
             const shape = F ? F.capitalizationShape(token.surface) : 'lower';
+            // Names and abbreviations are listed but not rated (see assignVocabularyStars).
+            const kind = best.prop ? 'name' : best.pos === 'Abbr' ? 'abbreviation' : null;
             const existing = agg.get(key);
             if (existing) {
                 existing.count += 1;
                 if (existing.shape !== shape) existing.shape = 'lower';
+                if (existing.kind !== kind) existing.kind = null;
             } else {
-                agg.set(key, { lemma, canonPos, count: 1, shape });
+                agg.set(key, { lemma, canonPos, count: 1, shape, kind });
             }
         });
 
         this.vocabularyState.totalTokens = totalTokens;
-        const lemmaTotals = this.freqLemmaTotals || {};
-        const rows = Array.from(agg.entries()).map(([key, { lemma, canonPos, count, shape }]) => {
+        const rows = Array.from(agg.entries()).map(([key, { lemma, canonPos, count, shape, kind }]) => {
             // Reference frequency = lemma total across POS (robust to analyzer/corpus POS
-            // disagreements; see indexFreqDict). POS is still used for the reading tie-break
-            // and display, just not for the keyness lookup.
-            const refFreq = Number(lemmaTotals[lemma]) || 0;
-            const ll = this.computeLogLikelihood(count, refFreq, totalTokens, refTotal);
+            // disagreements; see indexFreqDict), or the list's lowest for a word it lacks.
+            // POS is still used for the reading choice and display, not for keyness.
+            const refFreq = Number(lemmaTotals[lemma]) || this.freqFloor || 0;
+            const ll = kind ? 0 : this.computeLogLikelihood(count, refFreq, totalTokens, refTotal);
             const translationInfo = this.getVocabularyTranslation(lemma, canonPos);
             return {
                 key,
@@ -807,9 +831,10 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 count,
                 ll,
                 canonPos,
+                kind,
                 translation: translationInfo ? translationInfo.gloss : '',
-                pos: canonPos ? (F ? F.posLabel(canonPos) : canonPos)
-                    : (translationInfo ? translationInfo.pos : '')
+                pos: kind || (canonPos ? (F ? F.posLabel(canonPos) : canonPos)
+                    : (translationInfo ? translationInfo.pos : ''))
             };
         });
 
