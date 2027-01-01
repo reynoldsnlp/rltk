@@ -285,7 +285,8 @@
     /**
      * Detects the capitalization pattern of a string: 'all-caps', 'title-case'
      * or 'lower-case' for each hyphen-separated part, so "Тель-Авив" is
-     * ['title-case', 'title-case'].
+     * ['title-case', 'title-case']. A part with capitals inside it
+     * ("ВКонтакте") is its own pattern: its case is copied letter by letter.
      * @param {string} text - The text to analyze
      * @returns {string[]} One pattern per part
      */
@@ -294,7 +295,7 @@
             // A one-letter capital ("В субботу") is title case, not all caps.
             if (part.length > 1 && part === part.toUpperCase() && part !== part.toLowerCase()) return 'all-caps';
             if (part && part[0] === part[0].toUpperCase() && part.slice(1) === part.slice(1).toLowerCase()) return 'title-case';
-            return 'lower-case';
+            return part.slice(1) === part.slice(1).toLowerCase() ? 'lower-case' : part;
         });
     };
 
@@ -367,8 +368,19 @@
                     return part.toUpperCase();
                 case 'title-case':
                     return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
-                default:
+                case 'lower-case':
                     return part.toLowerCase();
+                default: {
+                    // Letter by letter; stress marks take no letter's place,
+                    // and letters past the original's end (an ending) are lower case.
+                    const original = pattern[Math.min(i, pattern.length - 1)];
+                    let j = 0;
+                    return [...part].map(ch => {
+                        if (/[\u0300\u0301]/.test(ch)) return ch;
+                        const model = original[j++];
+                        return model && model !== model.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase();
+                    }).join('');
+                }
             }
         }).join('-');
     };

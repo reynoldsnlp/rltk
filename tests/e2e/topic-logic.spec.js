@@ -74,6 +74,21 @@ test.describe('Topic logic', () => {
     expect(options).toEqual(['трё\u0301хсот', 'трёхсо\u0301т']);
   });
 
+  test('capitalization is copied letter by letter from parts with capitals inside them', async ({ page, baseURL }) => {
+    await loadTopics(page, baseURL, []);
+    const A = '\u0301';
+    const result = await page.evaluate(pairs => pairs.map(([original, form]) =>
+      window.RLTKUtils.matchCapitalization(form, window.RLTKUtils.detectCapitalization(original))), [
+      ['МакДональдс', 'макдональдсе'],
+      ['ВКонтакте', `вконта${A}кте`],
+      ['ТеЛ-аВив', 'тель-авиве'],
+      ['Тель-Авив', 'тель-авиве'],
+      ['тель-Авив', 'тель-авиве'],
+      ['НОВОСТИ', 'новостей'],
+    ]);
+    expect(result).toEqual(['МакДональдсе', `ВКонта${A}кте`, 'ТеЛь-аВиве', 'Тель-Авиве', 'тель-Авиве', 'НОВОСТЕЙ']);
+  });
+
   test('MC targets only words with at least two distinct options', async ({ page, baseURL }) => {
     // Он: its only distractor differs from the answer only in case. зюзя: the
     // generator knows nothing about it. Neither may take дома's place as the
