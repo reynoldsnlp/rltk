@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <script src="web-loader.js"></script>
     <title>RLTK – Russian Language ToolKit</title>
+    <link rel="stylesheet" href="content.css">
     <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
@@ -198,12 +199,11 @@
                 </div>
             </div>
 
-            <div class="panel-section" id="word-stress-note" style="display: none; background-color: #f0f0f0; padding: 10px; border-radius: 5px; font-size: 0.9em; margin-bottom: 10px;">
-                <p style="margin: 0; font-weight: bold;">Word stress cursor legend:</p>
-                <ul style="margin: 5px 0 0 16px; padding: 0;">
-                    <li>❓: stress is ambiguous (multiple known alternatives). Hover for details.</li>
-                    <li>🚫: stress is unknown</li>
-                </ul>
+            <div class="panel-section activity-guide" id="activity-guide" hidden>
+                <p class="activity-guide-task"></p>
+                <p class="activity-guide-tip"><strong>Tip:</strong><span></span></p>
+                <p class="activity-guide-how"></p>
+                <ul class="activity-guide-legend"></ul>
             </div>
 
             <div id="loading" class="loading" style="display: none;">
@@ -329,6 +329,7 @@
     <script src="sidepanel/analysis-warning.js"></script>
     <script src="sidepanel/tab-state.js"></script>
     <script src="sidepanel/reading-activities.js"></script>
+    <script src="sidepanel/activity-guide.js"></script>
     <script src="sidepanel/vocabulary.js"></script>
     <script src="sidepanel/grammar-highlighter.js"></script>
     <script src="sidepanel/word-analysis.js"></script>

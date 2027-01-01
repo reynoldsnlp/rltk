@@ -1752,3 +1752,36 @@ th[aria-sort="descending"] .vocab-sort-icon::before {
     }
     .sidepanel-main { overflow-y: visible; }
 }
+
+/* Reading activities: the "How it works" box (sidepanel/activity-guide.js). */
+.activity-guide {
+    font-size: 0.9em;
+}
+.activity-guide p {
+    margin: 0 0 6px;
+}
+.activity-guide-task {
+    font-weight: 600;
+}
+.activity-guide-how {
+    color: #555;
+}
+.activity-guide-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.activity-guide-legend li {
+    margin-top: 4px;
+}
+.activity-guide-swatch {
+    display: inline-block;
+    min-width: 1.5em;
+    min-height: 1.2em;
+    padding: 0 4px;
+    border-radius: 2px;
+    vertical-align: middle;
+    text-align: center;
+}
+.rltk-swatch-right { background-color: var(--rltk-right); }
+.rltk-swatch-wrong { background-color: var(--rltk-wrong); }

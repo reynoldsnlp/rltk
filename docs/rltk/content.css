@@ -22,8 +22,36 @@
     background-color: rgba(255, 255, 0, 0.1);
 }
 .ʁ-click-green.clicked {
-    background-color: rgba(0, 255, 0, 0.3);
+    background-color: var(--rltk-right);
 }
 .ʁ-click-red.clicked {
-    background-color: rgba(255, 0, 0, 0.3);
+    background-color: var(--rltk-wrong);
 }
+
+/* Colors RLTK puts on a page. The side panel's activity guide loads this file
+   too, so its legend shows exactly these. Green and red mean right and wrong
+   only; topic highlights use other colors. */
+:root {
+    --rltk-right: rgba(0, 255, 0, 0.3);
+    --rltk-wrong: rgba(255, 0, 0, 0.3);
+    --rltk-noun: rgba(33, 150, 243, 0.3);
+    --rltk-adjective: rgba(156, 39, 176, 0.3);
+    --rltk-verb: rgba(0, 150, 136, 0.3);
+    --rltk-gerund: rgba(141, 110, 99, 0.35);
+    --rltk-participle: rgba(63, 81, 181, 0.3);
+    --rltk-preposition: rgba(0, 188, 212, 0.3);
+    --rltk-tense: rgba(0, 0, 128, 0.3);
+    --rltk-perfective: rgba(255, 152, 0, 0.35);
+    --rltk-imperfective: rgba(33, 150, 243, 0.3);
+    --rltk-phonetic-text: #b35900;
+}
+.ʁ-noun { background-color: var(--rltk-noun); }
+.ʁ-adjective { background-color: var(--rltk-adjective); }
+.ʁ-verb { background-color: var(--rltk-verb); }
+.ʁ-gerund { background-color: var(--rltk-gerund); }
+.ʁ-participle { background-color: var(--rltk-participle); }
+.ʁ-preposition { background-color: var(--rltk-preposition); }
+.ʁ-tense { background-color: var(--rltk-tense); }
+.ʁ-perfective { background-color: var(--rltk-perfective); }
+.ʁ-imperfective { background-color: var(--rltk-imperfective); }
+.ʁ-phonetic { color: var(--rltk-phonetic-text); font-weight: bold; }

@@ -92,7 +92,6 @@
     window.EnhanceFuncs["participles-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-participle`;
-        span.style.backgroundColor = 'rgba(128, 0, 128, 0.3)';
         span.textContent = originalText;
         return span;
     };

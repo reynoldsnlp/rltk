@@ -857,6 +857,7 @@ class RussianToolsSidePanel {
         // Filter selection
         document.getElementById('filter-menu').addEventListener('change', () => {
             this.toggleEnhanceButton();
+            this.updateActivityGuide();
             this.saveTabState();
         });
 
@@ -864,7 +865,7 @@ class RussianToolsSidePanel {
         document.getElementById('activity-menu').addEventListener('change', () => {
             this.toggleEnhanceButton();
             this.toggleDensitySection();
-            this.updateWordStressNoteVisibility();
+            this.updateActivityGuide();
             this.updateRootsSummaryVisibility();
             this.saveTabState();
         });

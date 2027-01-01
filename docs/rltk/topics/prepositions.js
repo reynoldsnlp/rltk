@@ -28,7 +28,6 @@
     window.EnhanceFuncs["prepositions-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-preposition`;
-        span.style.backgroundColor = 'rgba(255, 192, 203, 0.3)'; // Pinkish
         span.textContent = originalText;
         return span;
     };

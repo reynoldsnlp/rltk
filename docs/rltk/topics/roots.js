@@ -307,7 +307,7 @@
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-root-word`;
         span.appendChild(buildRootHighlightedSpan(originalText, roots));
-        span.setAttribute('data-readings', JSON.stringify([reading]));
+        if (window.RLTKAnalysisContext?.devMode) span.setAttribute('data-readings', JSON.stringify([reading]));
         return span;
     };
 
@@ -350,7 +350,7 @@
             });
         }
 
-        container.setAttribute('data-readings', JSON.stringify([reading]));
+        if (window.RLTKAnalysisContext?.devMode) container.setAttribute('data-readings', JSON.stringify([reading]));
         return container;
     };
 

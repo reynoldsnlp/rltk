@@ -83,19 +83,8 @@ Object.assign(RussianToolsSidePanel.prototype, {
         this.updateActivities(topic);
         this.toggleEnhanceButton();
         this.toggleDensitySection();
-        this.updateWordStressNoteVisibility(topic);
+        this.updateActivityGuide();
         this.updateRootsSummaryVisibility(topic);
-    },
-
-    updateWordStressNoteVisibility(topic, activity) {
-        const stressNote = document.getElementById('word-stress-note');
-        if (!stressNote) return;
-
-        const currentTopic = topic ?? document.getElementById('topic-menu')?.value;
-        const currentActivity = activity ?? document.getElementById('activity-menu')?.value;
-
-        const shouldShow = currentTopic === 'word-stress' && (currentActivity === 'color' || currentActivity === 'hover' || currentActivity === 'click');
-        stressNote.style.display = shouldShow ? 'block' : 'none';
     },
 
     updateRootsSummaryVisibility(topic, activity) {
@@ -182,7 +171,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
                 { id: 'Fem', val: 'Fem', text: 'Feminine' },
                 { id: 'Msc', val: 'Msc', text: 'Masculine' },
                 { id: 'Neu', val: 'Neu', text: 'Neuter' },
-                { id: 'MFN', val: 'MFN', text: 'All genders' }
+                { id: 'MFN', val: 'MFN', text: 'Plural' }
             ],
             'gerunds': [
                 { id: 'present-active', val: 'PrsAct', text: 'Present' },
@@ -233,66 +222,66 @@ Object.assign(RussianToolsSidePanel.prototype, {
     getRussianActivities(topic) {
         const activities = {
             'adjectives': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'gerunds': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'nouns': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'participles': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'phonetics': [
-                { val: 'color', text: 'Show Phonetics' },
-                { val: 'click', text: 'Hover' },
-                { val: 'mc', text: 'Multiple Choice' }
+                { val: 'color', text: 'Show pronunciation' },
+                { val: 'click', text: 'Show pronunciation on hover' },
+                { val: 'mc', text: 'Multiple choice' }
             ],
             'prepositions': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'roots': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'mc', text: 'Multiple Choice' }
+                { val: 'color', text: 'Highlight' },
+                { val: 'mc', text: 'Multiple choice' }
             ],
             'verb-aspect-pairs': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'verb-tense': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'verbs': [
-                { val: 'color', text: 'Highlight / Color' },
-                { val: 'click', text: 'Click to identify' },
-                { val: 'mc', text: 'Multiple Choice' },
+                { val: 'color', text: 'Highlight' },
+                { val: 'click', text: 'Click to find' },
+                { val: 'mc', text: 'Multiple choice' },
                 { val: 'cloze', text: 'Fill in the blanks' }
             ],
             'word-stress': [
-                { val: 'color', text: 'Mark Stress' },
-                { val: 'click', text: 'Click on stressed vowels' },
-                { val: 'mc', text: 'Multiple Choice' },
-                { val: 'hover', text: 'Hover' }
+                { val: 'color', text: 'Show stress' },
+                { val: 'click', text: 'Click the stressed vowel' },
+                { val: 'mc', text: 'Multiple choice' },
+                { val: 'hover', text: 'Show stress on hover' }
             ]
         };
 
@@ -336,7 +325,7 @@ Object.assign(RussianToolsSidePanel.prototype, {
 
         this.toggleDensitySection(activity);
         this.toggleEnhanceButton();
-        this.updateWordStressNoteVisibility(topic, activity);
+        this.updateActivityGuide();
     },
 
     async loadStoredSettings() {

@@ -85,8 +85,6 @@
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-phonetic`;
         span.textContent = originalText; // Placeholder
-        span.style.color = '#ff8200'; // Orange from old JSON
-        span.style.fontWeight = 'bold';
 
         (async () => {
             const reading = getPhoneticReading(cohort);
@@ -103,7 +101,6 @@
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-phonetic-hover`;
         span.textContent = originalText;
-        span.style.cursor = 'pointer';
 
         // Pre-fetch phonetic
         let phonetic = null;
@@ -117,13 +114,13 @@
         span.addEventListener('mouseenter', function() {
             if (phonetic) {
                 this.textContent = phonetic;
-                this.style.color = '#008000'; // Greenish to indicate "correct" or active
+                this.classList.add('ʁ-phonetic');
             }
         });
 
         span.addEventListener('mouseleave', function() {
             this.textContent = originalText;
-            this.style.color = '';
+            this.classList.remove('ʁ-phonetic');
         });
 
         return span;

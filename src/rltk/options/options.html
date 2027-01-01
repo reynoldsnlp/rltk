@@ -6,12 +6,21 @@
     <title>RLTK Options</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; padding: 16px; color: #111; line-height: 1.5; }
-        .hint { color: #555; font-size: 0.9em; margin: 4px 0 0 24px; }
+        .hint { color: #555; font-size: 0.9em; margin: 4px 0 0 24px; max-width: 40em; }
+        .hint p, .hint ul { margin: 4px 0; }
+        .hint ul { padding-left: 20px; }
     </style>
 </head>
 <body>
     <label><input type="checkbox" id="dev-mode"> Dev mode</label>
-    <p class="hint">Shows developer and research tools in the side panel.</p>
+    <div class="hint">
+        <p>Tools for inspecting RLTK’s analysis, for developers, researchers and curious teachers. Learners don’t need it. With dev mode on:</p>
+        <ul>
+            <li>The Reading tutor gets a <b>Highlight ambiguous</b> checkbox, which underlines words that still have more than one possible reading after disambiguation.</li>
+            <li>Words marked by the Reading tutor carry their analysis in the page itself: right-click a word and choose <b>Inspect</b> to see its <code>data-readings</code> (the readings kept) and <code>data-removed-readings</code> (the readings the constraint grammar ruled out, and the rule that removed each). The Nouns and Roots activities add <code>data-readings</code> too.</li>
+        </ul>
+        <p>The checkbox appears at once; the readings appear on pages analyzed after you turn dev mode on. On the website, add <code>?dev=true</code> to the address instead.</p>
+    </div>
     <script src="options.js"></script>
 </body>
 </html>

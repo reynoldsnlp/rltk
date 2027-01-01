@@ -1,7 +1,7 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
-const { openFixture, openSidePanel, waitForReadingTutorSettled } = require('./test-helpers');
+const { openFixture, openSidePanel, waitForReadingTutorSettled, startActivity, waitForActivitySettled } = require('./test-helpers');
 
 test.describe('Dev mode option', () => {
   test.beforeEach(async ({ serviceWorker, browserContext }) => {
@@ -101,4 +101,23 @@ test.describe('Dev mode option', () => {
     await expect(modal).toBeHidden();
     await expect(sidePanelPage.locator('#ignore-ambiguity')).not.toBeChecked();
   });
+
+  // Activity spans, like Reading Tutor ones, carry their readings only in dev mode.
+  for (const dev of [false, true]) {
+    test(`activity spans carry readings only in dev mode (dev: ${dev})`, async ({ page, browserContext, extensionId }, testInfo) => {
+      for (const [fixture, topic, activity, selector] of [
+        ['nouns.html', 'nouns', 'color', '.ʁ-noun'],
+        ['roots.html', 'roots', 'color', '.ʁ-root-word'],
+        ['roots.html', 'roots', 'mc', '.ʁ-root-mc'],
+      ]) {
+        const { tabId } = await openFixture(page, browserContext, testInfo, fixture);
+        const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId, { waitForReadingTutor: false, dev });
+        await startActivity(sidePanelPage, topic, activity);
+        await waitForActivitySettled(page, sidePanelPage, { spanSelector: selector });
+        const withReadings = await page.$$eval(selector, els => els.filter(el => el.hasAttribute('data-readings')).length);
+        expect(withReadings > 0, `${topic} ${activity}`).toBe(dev);
+        await sidePanelPage.close();
+      }
+    });
+  }
 });

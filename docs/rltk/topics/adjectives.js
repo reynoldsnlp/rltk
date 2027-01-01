@@ -30,7 +30,6 @@
     window.EnhanceFuncs["adjectives-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-adjective`;
-        span.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
         span.textContent = originalText;
         return span;
     };

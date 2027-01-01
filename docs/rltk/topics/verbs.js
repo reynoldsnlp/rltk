@@ -36,7 +36,6 @@
     window.EnhanceFuncs["verbs-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-verb`;
-        span.style.backgroundColor = 'rgba(255, 0, 0, 0.3)';
         span.textContent = originalText;
         return span;
     };

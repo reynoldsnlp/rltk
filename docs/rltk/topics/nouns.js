@@ -36,10 +36,11 @@
     window.EnhanceFuncs["nouns-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-noun`;
-        span.style.backgroundColor = 'rgba(0, 255, 0, 0.3)';
         span.textContent = originalText;
-        const nounReadings = cohort.rs.filter(reading => reading.ts && reading.ts.includes('N'));
-        span.setAttribute('data-readings', JSON.stringify(nounReadings));
+        if (window.RLTKAnalysisContext?.devMode) {
+            const nounReadings = cohort.rs.filter(reading => reading.ts && reading.ts.includes('N'));
+            span.setAttribute('data-readings', JSON.stringify(nounReadings));
+        }
         return span;
     };
 

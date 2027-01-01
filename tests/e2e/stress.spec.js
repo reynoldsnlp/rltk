@@ -33,7 +33,7 @@ test.describe('Word Stress Activity', () => {
     return sidePanelPage;
   }
 
-  test('word stress legend shows for click activity', async ({ page, browserContext, extensionId }, testInfo) => {
+  test('word stress cursor legend shows for click activity', async ({ page, browserContext, extensionId }, testInfo) => {
     const baseURL = testInfo.project.use.baseURL;
     const fixtureUrl = `${baseURL}/tests/fixtures/stress.html`;
     await page.goto(fixtureUrl);
@@ -43,10 +43,10 @@ test.describe('Word Stress Activity', () => {
 
     const sidePanelPage = await openSidePanelForActivity(page, browserContext, extensionId, tabId, 'click', { clickEnhance: false });
 
-    const note = sidePanelPage.locator('#word-stress-note');
-    await expect(note).toBeVisible({ timeout: 5000 });
-    const noteText = await note.textContent();
-    expect(noteText).toContain('cursor legend');
+    const guide = sidePanelPage.locator('#activity-guide');
+    await expect(guide).toBeVisible({ timeout: 5000 });
+    await expect(guide.locator('.activity-guide-legend')).toContainText('❓');
+    await expect(guide.locator('.activity-guide-legend')).toContainText('🚫');
   });
 
   test('can open fixture page and read expected text', async ({ page }, testInfo) => {

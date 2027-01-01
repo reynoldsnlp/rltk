@@ -94,13 +94,7 @@
         const isPerf = reading && reading.ts.includes('Perf');
 
         const span = document.createElement('span');
-        span.className = `ʁ ʁ${cohortIndex} ʁ-aspect`;
-        // Different colors for Perf vs Impf
-        if (isPerf) {
-            span.style.backgroundColor = 'rgba(255, 165, 0, 0.3)'; // Orange-ish for Perfective
-        } else {
-            span.style.backgroundColor = 'rgba(0, 128, 128, 0.3)'; // Teal-ish for Imperfective
-        }
+        span.className = `ʁ ʁ${cohortIndex} ʁ-aspect ${isPerf ? 'ʁ-perfective' : 'ʁ-imperfective'}`;
         span.textContent = originalText;
         return span;
     };
@@ -154,7 +148,6 @@
     window.EnhanceFuncs["verb-tense-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-tense`;
-        span.style.backgroundColor = 'rgba(0, 0, 128, 0.3)';
         span.textContent = originalText;
         return span;
     };

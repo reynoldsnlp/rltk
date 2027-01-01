@@ -218,7 +218,11 @@
 
         (async () => {
             const analysis = await analyzeStress(originalText, cohort);
-            if (analysis.status === 'unambiguous') {
+            if (analysis.status === 'unambiguous' && !/[́ёЁ]/.test(analysis.form)) {
+                // Unstressed (e.g. the preposition за): no vowel to find.
+                stressState.status = 'unstressed';
+                container.classList.add('ʁ-inert');
+            } else if (analysis.status === 'unambiguous') {
                 stressState.status = 'known';
                 stressState.form = analysis.form;
                 letters.forEach(l => l.style.cursor = 'pointer');

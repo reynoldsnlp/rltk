@@ -37,7 +37,6 @@
     window.EnhanceFuncs["gerunds-color"] = function(originalText, cohort, cohortIndex) {
         const span = document.createElement('span');
         span.className = `ʁ ʁ${cohortIndex} ʁ-gerund`;
-        span.style.backgroundColor = 'rgba(255, 165, 0, 0.3)';
         span.textContent = originalText;
         return span;
     };
