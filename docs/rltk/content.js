@@ -1581,6 +1581,12 @@
 
             case 'clear_reading_tutor_selection': {
                 const sel = window.__rltkReadingTutorSelection;
+                // With an index, clear only if that word is still the one
+                // selected (null: none was): a word clicked since stays.
+                if ('index' in request && (sel?.index ?? null) !== request.index) {
+                    sendResponse({ success: true });
+                    break;
+                }
                 // A word can span several spans; clear the whole group by index.
                 if (sel && sel.index !== null && sel.index !== undefined) {
                     window.RLTKUtils.getReadingTutorWordSpans(sel.index)

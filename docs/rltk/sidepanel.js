@@ -1416,6 +1416,9 @@ ${errorMessage}`);
 
     async switchSubTab(subTabName, { persist = true } = {}) {
         this.lastReadingTutorSubTab = subTabName;
+        // The word selected now. The clear below is sent after some awaits, so
+        // it names this word: one clicked in the meantime stays selected (#174).
+        const selectedIndex = this.lastReadingTutorSelectionIndex ?? null;
 
         const attribution = document.getElementById('openrussian-attribution');
         if (attribution) {
@@ -1453,7 +1456,7 @@ ${errorMessage}`);
 
             if (tabId) {
                 // Clear Translations selection
-                this.quietSend(tabId, { action: 'clear_reading_tutor_selection' });
+                this.quietSend(tabId, { action: 'clear_reading_tutor_selection', index: selectedIndex });
                 // Apply Grammar Highlighter styles
                 this.updateGrammarHighlighterHighlighting();
             }

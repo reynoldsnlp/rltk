@@ -350,13 +350,18 @@ likely cause of the leftover second table in the pronoun `Prep` test below, whic
 now fixed in the product. Enhance on a tab that has closed now ends quietly instead
 of `alert()`ing. That alert was the dialog in the batch-processing teardown race below.
 
-### 🔬 *"switches to Translations and tables from any other sub-tab"* (`reading-tutor-click-switch`)
-Known flake: `big` is sometimes not `ʁ-highlighted`. Measured 3/24 on the code
-before the lifecycle fixes and 1/12 after (`--repeat-each`, 4 workers), with the
-same assertion failing. So it is pre-existing and was not fixed by them. Not yet
-attempted. Unconfirmed hypothesis: the `clear_reading_tutor_selection` that the
-Grammar highlighter switch sends after its awaits reaches the page after the click
-on `big`.
+### ✅ *"switches to Translations and tables from any other sub-tab"* (`reading-tutor-click-switch`): a stale clear (product bug)
+Failed about 1 run in 10: `big` was not `ʁ-highlighted` after it was clicked.
+The hypothesis held. Switching to Grammar highlighter sends
+`clear_reading_tutor_selection` only after three awaited requests, so a word
+clicked in that window was highlighted and then cleared. Fix (2027-01-01): the
+switch notes the selected word's index when it starts and sends it with the
+clear; the page ignores a clear for a word that is no longer selected. New
+test *"a word clicked while switching to Grammar highlighter stays highlighted"*
+holds the switch's `get_reading_tutor_status` request in the side panel until
+after the click, and waits for the clear's reply before asserting. Without the
+fix it failed 3/3 (and the original test failed once in the same run); with
+it, the spec passed 120/120 (`--repeat-each=40`).
 
 ### ✅ *"pronoun paradigms label the prepositional case "Prep""*: read only this lemma's group, atomically
 Failed ~1 in 4 combined runs with 2 `Prep` tooltips instead of 1. It read the

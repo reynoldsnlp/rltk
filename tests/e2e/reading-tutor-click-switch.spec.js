@@ -42,6 +42,52 @@ test.describe('Reading Tutor token click', () => {
     await expect(book).not.toHaveClass(/ʁ-highlighted/);
   });
 
+  test('a word clicked while switching to Grammar highlighter stays highlighted', async ({ page, browserContext, extensionId }, testInfo) => {
+    const { tabId } = await openFixture(page, browserContext, testInfo, 'comprehensive-pos.html');
+    const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    const results = sidePanelPage.locator('#reading-tutor-results');
+    const book = page.locator('#noun-book .ʁ-reading-tutor').first();
+    const big = page.locator('#adj-big .ʁ-reading-tutor').first();
+    await book.click();
+    await expect(results).toContainText('book, volume', { timeout: 20000 });
+
+    // Hold the Grammar highlighter switch at its status request, before it
+    // sends its clear, and record the clears it sends to the page.
+    await sidePanelPage.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      window.__held = false;
+      window.__release = release;
+      chrome.runtime.sendMessage = (message, ...rest) => {
+        const response = send(message, ...rest);
+        if (window.__held || message?.action !== 'get_reading_tutor_status') return response;
+        window.__held = true;
+        return response.then(value => gate.then(() => value));
+      };
+      const sendToTab = chrome.tabs.sendMessage.bind(chrome.tabs);
+      window.__clears = [];
+      chrome.tabs.sendMessage = (id, message, ...rest) => {
+        const response = sendToTab(id, message, ...rest);
+        if (message?.action === 'clear_reading_tutor_selection') window.__clears.push(response);
+        return response;
+      };
+    });
+    await sidePanelPage.click('.sub-tab-button[data-subtab="grammar-highlighter"]');
+    await sidePanelPage.waitForFunction(() => window.__held);
+
+    // Click a word while the switch is held, then let it finish: its clear
+    // reaches the page after the click.
+    await big.click();
+    await expect(results).toContainText('big, large', { timeout: 20000 });
+    await sidePanelPage.evaluate(() => window.__release());
+    await sidePanelPage.waitForFunction(() => window.__clears.length > 0);
+    await sidePanelPage.evaluate(() => Promise.all(window.__clears));
+    await expect(big).toHaveClass(/ʁ-highlighted/);
+    await expect(book).not.toHaveClass(/ʁ-highlighted/);
+  });
+
   test('a newer word click supersedes a slower earlier one', async ({ page, browserContext, extensionId }, testInfo) => {
     const { tabId } = await openFixture(page, browserContext, testInfo, 'comprehensive-pos.html');
     const sidePanelPage = await openSidePanel(browserContext, extensionId, tabId);
