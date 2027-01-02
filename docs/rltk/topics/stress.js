@@ -111,7 +111,7 @@
                 const stressedForm = analysis.form;
                 if (stressedForm && stressedForm !== originalText) {
                     const capType = window.RLTKUtils.detectCapitalization(originalText);
-                    span.textContent = window.RLTKUtils.matchCapitalization(stressedForm, capType);
+                    window.RLTKUtils.setMarkedText(span, window.RLTKUtils.matchCapitalization(stressedForm, capType));
                 }
                 span.style.cursor = 'default';
             } else if (analysis.status === 'ambiguous') {
@@ -204,7 +204,7 @@
                         container.classList.remove('click-style-incorrect');
 
                         setTimeout(() => {
-                            container.textContent = finalForm;
+                            window.RLTKUtils.setMarkedText(container, finalForm);
                             container.style.cursor = 'default';
                         }, 400);
                     } else {
@@ -260,7 +260,7 @@
         span.addEventListener('mouseenter', function() {
             if (analysisResult && analysisResult.status === 'unambiguous') {
                 const capType = window.RLTKUtils.detectCapitalization(originalText);
-                span.textContent = window.RLTKUtils.matchCapitalization(analysisResult.form, capType);
+                window.RLTKUtils.setMarkedText(span, window.RLTKUtils.matchCapitalization(analysisResult.form, capType));
                 span.classList.add('click-style-correct');
                 span.style.cursor = 'default';
             } else if (analysisResult && analysisResult.status === 'ambiguous') {
@@ -271,7 +271,7 @@
         });
 
         span.addEventListener('mouseleave', function() {
-            span.textContent = originalText;
+            window.RLTKUtils.setMarkedText(span, originalText);
             span.classList.remove('click-style-correct');
         });
 

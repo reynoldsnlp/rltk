@@ -72,6 +72,47 @@
     };
 
     /**
+     * Whether `element`'s font puts a stress mark over a Cyrillic vowel. It
+     * measures a few vowels with and without U+0301 at 40px: the width must
+     * not change (else the browser drew the vowel in another font), and the
+     * mark must rise above the vowel but not reach past its right edge. Some
+     * common fonts fail (Courier New, Trebuchet MS, the macOS system font).
+     * Results are cached per font. A web font that is still loading counts
+     * as fitting, uncached, since the canvas would measure its fallback.
+     */
+    const markFits = new Map();
+    window.RLTKUtils.stressMarkFits = function(element) {
+        const s = getComputedStyle(element);
+        const font = `${s.fontStyle} ${s.fontWeight} 40px ${s.fontFamily}`;
+        if (!markFits.has(font)) {
+            if (!document.fonts.check(font, 'о́')) return true;
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = font;
+            markFits.set(font, [...'аоуыяАОЫ'].every(vowel => {
+                const plain = ctx.measureText(vowel);
+                const marked = ctx.measureText(vowel + '́');
+                return Math.abs(marked.width - plain.width) < 0.5
+                    && marked.actualBoundingBoxRight - plain.actualBoundingBoxRight < 4
+                    && marked.actualBoundingBoxAscent - plain.actualBoundingBoxAscent > 0.5;
+            }));
+        }
+        return markFits.get(font);
+    };
+
+    /**
+     * Sets `span`'s text. If the text has combining marks (stress, or in a
+     * transcription) and the page's font can't place them, the span uses
+     * --rltk-mark-font (content.css), which can. The whole word changes font,
+     * never one letter. Call it with the original text too, to undo that.
+     */
+    window.RLTKUtils.setMarkedText = function(span, text) {
+        span.textContent = text;
+        const parent = span.parentElement;
+        const fallback = /[̀-ͯ]/.test(text) && parent && !window.RLTKUtils.stressMarkFits(parent);
+        span.style.fontFamily = fallback ? 'var(--rltk-mark-font)' : '';
+    };
+
+    /**
      * Creates a responsive width style for form elements based on text length
      * Uses 'ch' units for font-responsive sizing
      */
@@ -135,9 +176,13 @@
 
     // A colored <select> loses most of its native look, so draw one that reads
     // as a drop-down: a down arrow in the text color (which suits both
-    // palettes) and a pointer cursor.
+    // palettes) and a pointer cursor. Options may have stress marks, so menus
+    // use a font that places them. Where the browser can, the open menu is
+    // drawn in the page (base-select; content.css styles it) in that font too,
+    // since a native menu uses the system font, which can't (on macOS).
     const SELECT_STYLES = `
-        appearance: none;
+        appearance: ${CSS.supports('appearance', 'base-select') ? 'base-select' : 'none'};
+        font-family: var(--rltk-mark-font);
         cursor: pointer;
         color: inherit;
         padding-right: 1.5em;
@@ -163,10 +208,10 @@
      */
     function showSuccess(item, shown, text, cohortIndex) {
         const span = itemSpan('ʁ-correct', text, cohortIndex);
-        span.textContent = shown;
         span.style.backgroundColor = 'var(--rltk-right)';
         if (item.classList.contains('ʁ-dark')) span.classList.add('ʁ-dark');
         item.replaceWith(span);
+        window.RLTKUtils.setMarkedText(span, shown);
     }
 
     /**

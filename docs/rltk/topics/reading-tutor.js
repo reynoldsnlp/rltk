@@ -76,7 +76,7 @@
         }
 
         const originalText = span.dataset.originalText;
-        if (originalText !== undefined) span.textContent = originalText;
+        if (originalText !== undefined) window.RLTKUtils.setMarkedText(span, originalText);
         span.classList.remove('click-style-correct');
         span.removeAttribute('title');
         span.style.cursor = 'pointer';
@@ -92,7 +92,7 @@
         if (mode === 'mark') {
             if (status === 'unambiguous' && form) {
                 const cap = window.RLTKUtils.detectCapitalization(originalText);
-                span.textContent = window.RLTKUtils.matchCapitalization(stressDisplayForm(span, form, originalText), cap);
+                window.RLTKUtils.setMarkedText(span, window.RLTKUtils.matchCapitalization(stressDisplayForm(span, form, originalText), cap));
             } else if (status === 'ambiguous') {
                 span.style.cursor = 'help';
                 if (tooltip) span.title = tooltip;
@@ -110,11 +110,11 @@
                 const cap = window.RLTKUtils.detectCapitalization(originalText);
                 const cappedForm = window.RLTKUtils.matchCapitalization(stressDisplayForm(span, form, originalText), cap);
                 const enterHandler = () => {
-                    span.textContent = cappedForm;
+                    window.RLTKUtils.setMarkedText(span, cappedForm);
                     span.classList.add('click-style-correct');
                 };
                 const leaveHandler = () => {
-                    span.textContent = originalText;
+                    window.RLTKUtils.setMarkedText(span, originalText);
                     span.classList.remove('click-style-correct');
                 };
                 span.addEventListener('mouseenter', enterHandler);

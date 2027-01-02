@@ -11,6 +11,23 @@
 .ʁ-item:hover {
     box-shadow: none;
 }
+/* Installed fonts that place stress marks over Cyrillic vowels, for
+   multiple-choice menus and for words whose own font can't
+   (RLTKUtils.stressMarkFits). Helvetica Neue and the macOS system font can't. */
+:root {
+    --rltk-mark-font: Arial, Helvetica, "Times New Roman", sans-serif;
+}
+/* Multiple-choice menus open in the page (RLTKUtils.mcItem), in the menu's
+   font and colors. The menu draws its own arrow. */
+.ʁ-item select::picker(select) {
+    appearance: base-select;
+    background-color: Canvas;
+    border: 1px solid var(--rltk-exercise-border);
+    border-radius: 3px;
+}
+.ʁ-item select::picker-icon {
+    display: none;
+}
 /* Wrapped but not clickable (e.g. Arabic numerals in Reading Tutor) */
 .ʁ-inert {
     cursor: auto !important;

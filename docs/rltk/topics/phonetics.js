@@ -85,7 +85,7 @@
             if (!reading) return;
             const phonetic = await getPhonetics(reading.l, reading.ts);
             if (phonetic) {
-                span.textContent = phonetic;
+                window.RLTKUtils.setMarkedText(span, phonetic);
             }
         })();
         return span;
@@ -107,13 +107,13 @@
 
         span.addEventListener('mouseenter', function() {
             if (phonetic) {
-                this.textContent = phonetic;
+                window.RLTKUtils.setMarkedText(this, phonetic);
                 this.classList.add('ʁ-phonetic');
             }
         });
 
         span.addEventListener('mouseleave', function() {
-            this.textContent = originalText;
+            window.RLTKUtils.setMarkedText(this, originalText);
             this.classList.remove('ʁ-phonetic');
         });
 

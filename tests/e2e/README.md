@@ -88,6 +88,11 @@ the Chrome Web Store.
   to check they are batched and never repeat an input.
 - `token-selector-storage.spec.js` — the density setting never touches the
   page's localStorage, and activities work on a sandboxed page where it throws.
+- `mark-font.spec.js` — stress marks in a font that can't place them. Its
+  fixture uses two subsets of Noto Sans (`docs/tests/fixtures/fonts/`), one
+  without the combining marks, so the result doesn't depend on which fonts the
+  platform has. Wait for `document.fonts.ready` before analysis: a web font
+  still loading counts as fitting.
 - `web-accessible-resources.spec.js` — a local page can fetch a model from the
   extension, another site (a `page.route`-served `https://example.com`) can't.
 

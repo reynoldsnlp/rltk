@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>RLTK Stress Mark Font Fixture</title>
+    <!-- Subsets of Noto Sans (fonts/OFL.txt): "Marks" places stress marks;
+         "NoMarks" has no combining marks, so the browser draws a stressed
+         vowel in the next font. -->
+    <style>
+        @font-face { font-family: Marks; src: url(fonts/marks.woff2); }
+        @font-face { font-family: NoMarks; src: url(fonts/no-marks.woff2); }
+        body { padding: 20px; font-size: 20px; }
+        #marks { font-family: Marks, monospace; }
+        #no-marks { font-family: NoMarks, monospace; }
+    </style>
+</head>
+<body>
+    <p id="marks">Моя сестра читает книгу.</p>
+    <p id="no-marks">Моя сестра читает книгу.</p>
+</body>
+</html>
