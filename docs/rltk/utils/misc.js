@@ -78,11 +78,13 @@
      * mark must rise above the vowel but not reach past its right edge. Some
      * common fonts fail (Courier New, Trebuchet MS, the macOS system font).
      * Results are cached per font. A web font that is still loading counts
-     * as fitting, uncached, since the canvas would measure its fallback.
+     * as fitting, uncached, since the canvas would measure its fallback, and
+     * so does an element no longer on the page, which has no computed font.
      */
     const markFits = new Map();
     window.RLTKUtils.stressMarkFits = function(element) {
         const s = getComputedStyle(element);
+        if (!s.fontFamily) return true;
         const font = `${s.fontStyle} ${s.fontWeight} 40px ${s.fontFamily}`;
         if (!markFits.has(font)) {
             if (!document.fonts.check(font, 'о́')) return true;

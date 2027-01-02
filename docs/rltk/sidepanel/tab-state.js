@@ -128,6 +128,13 @@ Object.assign(RussianToolsSidePanel.prototype, {
             defaultValue: { mode: 'mark' }
         });
 
+        this.registerTabState('readingTutorFont', {
+            order: 29,
+            capture: () => this.readingTutorFont,
+            apply: (value) => this.setReadingTutorFont(value),
+            defaultValue: 'orig'
+        });
+
         this.registerTabState('ui', {
             order: 20,
             capture: () => ({

@@ -76,6 +76,18 @@ test.describe('Topic logic', () => {
     expect(result).toEqual(['? (трёхсот)', ['трё\u0301хсот', 'трёхсо\u0301т']]);
   });
 
+  test('a stressed word removed from the page before its stress arrives gets it without an error', async ({ page, baseURL }) => {
+    // Stress loads asynchronously, and some sites re-render their text meanwhile.
+    await loadTopics(page, baseURL, []);
+    const text = await page.evaluate(() => {
+      const parent = document.createElement('p');
+      const span = parent.appendChild(document.createElement('span'));
+      window.RLTKUtils.setMarkedText(span, 'сестра\u0301');
+      return span.textContent;
+    });
+    expect(text).toBe('сестра\u0301');
+  });
+
   test('capitalization is copied letter by letter from parts with capitals inside them', async ({ page, baseURL }) => {
     await loadTopics(page, baseURL, []);
     const A = '\u0301';

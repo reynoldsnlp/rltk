@@ -1,10 +1,10 @@
 // E2E conventions, shared helpers, and flakiness notes: see ./README.md
 // (tests/e2e/README.md). Read it before adding or changing tests.
 //
-// Stress marks in a font that can't place them (#128). The fixture's two
-// paragraphs have the same text in two subsets of one font: one with the
-// combining marks, one without, so the check gives the same result on every
-// platform.
+// Stress marks in a font that can't place them (#128), and the Reading Tutor
+// font menu (#83). The fixture's two paragraphs have the same text in two
+// subsets of one font: one with the combining marks, one without, so the check
+// gives the same result on every platform.
 const { test, expect, closeNonKeepAlivePages } = require('./fixtures');
 const { openFixture, openSidePanel, startActivity, waitForReadingTutorSettled } = require('./test-helpers');
 
@@ -46,6 +46,45 @@ test.describe('Stress mark font', () => {
     await sidePanelPage.selectOption('#reading-tutor-stress', 'none');
     await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll('.ʁ-reading-tutor'))
       .filter(s => s.textContent.includes('́') || s.style.fontFamily).length)).toBe(0);
+  });
+
+  test('the Reading Tutor font menu puts the words in Shinel, which places the marks itself (#83)', async ({ page, browserContext, extensionId }, testInfo) => {
+    const sidePanelPage = await open(page, browserContext, extensionId, testInfo);
+    await waitForReadingTutorSettled(page, sidePanelPage);
+    const state = () => page.evaluate(() => ({
+      font: getComputedStyle(document.getElementById('no-marks')).fontFamily,
+      body: getComputedStyle(document.body).fontFamily,
+      stressed: Array.from(document.querySelectorAll('#no-marks .ʁ-reading-tutor'))
+        .filter(s => s.textContent.includes('́')).map(s => s.style.fontFamily),
+    }));
+    await expect.poll(async () => (await state()).stressed.length, { timeout: 30000 }).toBeGreaterThanOrEqual(3);
+    const before = await state();
+
+    await sidePanelPage.selectOption('#reading-tutor-font', 'shinel');
+    await expect.poll(async () => {
+      const s = await state();
+      return s.font.startsWith('Shinel') && s.stressed.every(f => f === '');
+    }).toBe(true);
+    expect((await state()).body).toBe(before.body); // text without words keeps its font
+    expect(await page.evaluate(() => document.fonts.check('20px Shinel', 'а́'))).toBe(true);
+    // Latin letters come from another font, even the few Shinel has.
+    expect(await page.evaluate(() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const width = font => { ctx.font = font; return ctx.measureText('is').width; };
+      return width('40px Shinel, monospace') === width('40px monospace');
+    })).toBe(true);
+
+    // Hovering a word shows it in an ordinary font.
+    const word = page.locator('#no-marks .ʁ-reading-tutor').filter({ hasText: '́' }).first();
+    const tip = page.locator('.ʁ-font-tip');
+    await word.hover();
+    await expect(tip).toHaveText(await word.textContent());
+    expect(await tip.evaluate(el => getComputedStyle(el).fontFamily)).toContain('Arial');
+    await page.mouse.move(0, 0);
+    await expect(tip).not.toBeAttached();
+
+    await sidePanelPage.selectOption('#reading-tutor-font', 'orig');
+    await expect.poll(state).toEqual(before);
   });
 
   test('multiple-choice menus use the mark font, and a right answer falls back like page text', async ({ page, browserContext, extensionId }, testInfo) => {

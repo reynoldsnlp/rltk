@@ -169,6 +169,61 @@
     };
 
     /**
+     * The font chosen in the side panel ('orig' keeps the page's own). It goes
+     * on every element with Reading Tutor words directly inside (content.css),
+     * so the page's other text and icon fonts are left alone.
+     */
+    const FONTS = { shinel: ['Shinel', 'rltk/fonts/Shinel-Regular.woff2'] };
+    window.setReadingTutorFont = async function(name) {
+        const root = document.documentElement;
+        const font = FONTS[name];
+        if (font) {
+            const [family, file] = font;
+            if (![...document.fonts].some(face => face.family === family)) {
+                // Not for Latin letters: a Cyrillic font may have a few (Shinel has
+                // I, i and s), and a word must not mix two fonts.
+                const face = new FontFace(family, `url(${chrome.runtime.getURL(file)})`,
+                    { unicodeRange: 'U+0-40, U+5B-60, U+7B-10FFFF' });
+                document.fonts.add(face);
+                await face.load();
+            }
+            root.style.setProperty('--rltk-page-font', family);
+        } else {
+            root.style.removeProperty('--rltk-page-font');
+        }
+        root.classList.toggle('ʁ-font', !!font);
+        fontTip.remove();
+        // Stressed words may have switched font because the old one couldn't place the marks.
+        window.setReadingTutorStressMode(currentStressMode);
+    };
+
+    /**
+     * While a chosen font is on, hovering a word shows it above the word in
+     * --rltk-mark-font, in case the chosen font is hard to read.
+     */
+    const fontTip = document.createElement('div');
+    fontTip.className = 'ʁ-font-tip';
+    function onWordHover(e) {
+        const span = e.target.closest?.('.ʁ-reading-tutor');
+        if (!span || !document.documentElement.classList.contains('ʁ-font')) {
+            fontTip.remove();
+            return;
+        }
+        // Wait a frame so hover stress (mouseenter, after this) has marked the word.
+        requestAnimationFrame(() => {
+            if (!span.matches(':hover')) return;
+            const index = span.className.match(/ʁ(\d+)/)?.[1];
+            const spans = window.RLTKUtils.getReadingTutorWordSpans(index);
+            fontTip.textContent = (spans.length ? spans : [span]).map(s => s.textContent).join('');
+            const rect = span.getBoundingClientRect();
+            fontTip.style.left = `${rect.left}px`;
+            fontTip.style.top = `${rect.top}px`;
+            fontTip.style.fontSize = getComputedStyle(span).fontSize;
+            document.body.append(fontTip);
+        });
+    }
+
+    /**
      * One listener for every Reading Tutor span. It runs in the capture phase on
      * the window, so the page's own click handlers never see a click on a word.
      */
@@ -234,6 +289,7 @@
     if (!window.__rltkReadingTutorClicks) {
         window.__rltkReadingTutorClicks = true;
         window.addEventListener('click', onWordClick, true);
+        window.addEventListener('mouseover', onWordHover, true);
     }
 
     // Reading Tutor filter function

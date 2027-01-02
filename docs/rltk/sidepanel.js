@@ -49,6 +49,7 @@ class RussianToolsSidePanel {
         this.spanClickOverride = false;
         this.readingTutorDirty = false;
         this.readingTutorStressMode = 'mark';
+        this.readingTutorFont = 'orig';
         this.readingTutorSelectionAnalysisActive = false;
         this.pendingSelectionAnalysis = false;
         this.readingTutorProcessing = false;
@@ -332,6 +333,18 @@ class RussianToolsSidePanel {
         }
     }
 
+    setReadingTutorFont(font) {
+        this.readingTutorFont = font || 'orig';
+        document.getElementById('reading-tutor-font').value = this.readingTutorFont;
+        const targetTabId = this.debugTabId || this.currentTabId;
+        if (targetTabId) {
+            this.quietSend(targetTabId, { action: 'reading_tutor_set_font', font: this.readingTutorFont });
+        }
+        if (!this.isApplyingTabState) {
+            this.saveTabState();
+        }
+    }
+
     setReadingTutorProcessing(isProcessing) {
         const wasProcessing = this.readingTutorProcessing;
         this.readingTutorProcessing = !!isProcessing;
@@ -362,6 +375,10 @@ class RussianToolsSidePanel {
         }
         if (wasProcessing && !isProcessing && !this.isApplyingTabState && this.readingTutorStressMode !== 'none') {
             this.setReadingTutorStressMode(this.readingTutorStressMode);
+        }
+        // A reloaded page has lost the font; set it again once its words are back.
+        if (wasProcessing && !isProcessing && !this.isApplyingTabState && this.readingTutorFont !== 'orig') {
+            this.setReadingTutorFont(this.readingTutorFont);
         }
         if (wasProcessing && !isProcessing && this.pendingSelectionAnalysis) {
             this.readingTutorSelectionAnalysisActive = true;
@@ -989,6 +1006,9 @@ class RussianToolsSidePanel {
                 this.setReadingTutorStressMode(stressSelect.value);
             });
         }
+
+        const fontSelect = document.getElementById('reading-tutor-font');
+        fontSelect.addEventListener('change', () => this.setReadingTutorFont(fontSelect.value));
 
         const refreshButton = document.getElementById('reading-tutor-refresh');
         if (refreshButton) {

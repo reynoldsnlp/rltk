@@ -451,6 +451,7 @@ datalist#density-ticks option {
 
 .reading-tutor-controls {
     display: inline-flex;
+    flex-wrap: wrap; /* a narrow panel puts the menus on a second line */
     align-items: center;
     gap: 6px;
     flex: 0 0 100%;
@@ -486,6 +487,10 @@ datalist#density-ticks option {
 
 .reading-tutor-stress-select {
     margin-left: auto;
+}
+
+.reading-tutor-stress-select,
+.reading-tutor-font-select {
     font-size: 12px;
     padding: 2px 4px;
     border: 1px solid #ccc;

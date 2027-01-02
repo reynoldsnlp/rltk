@@ -125,6 +125,30 @@
 .ʁ-imperfective { background-color: var(--rltk-imperfective); }
 .ʁ-phonetic { color: var(--rltk-phonetic-text); font-weight: bold; }
 
+/* Reading tutor: the font chosen in the side panel (setReadingTutorFont), for
+   text with Reading Tutor words in it. Other letters come from --rltk-mark-font. */
+.ʁ-font :has(> .ʁ-reading-tutor) {
+    font-family: var(--rltk-page-font), var(--rltk-mark-font) !important;
+}
+
+/* The hovered word in an ordinary font, above it (reading-tutor.js). */
+.ʁ-font-tip {
+    position: fixed;
+    z-index: 2147483647;
+    transform: translateY(calc(-100% - 4px));
+    pointer-events: none;
+    padding: 0 6px;
+    font-family: var(--rltk-mark-font);
+    font-style: normal;
+    font-weight: normal;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: CanvasText;
+    background-color: Canvas;
+    border: 1px solid var(--rltk-exercise-border);
+    border-radius: 3px;
+}
+
 /* Reading tutor: the selected word. */
 .ʁ-reading-tutor.ʁ-highlighted {
     background-color: var(--rltk-selected);

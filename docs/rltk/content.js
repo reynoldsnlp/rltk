@@ -1652,6 +1652,11 @@
                 sendResponse({ success: true });
                 break;
 
+            case 'reading_tutor_set_font':
+                window.setReadingTutorFont(request.font);
+                sendResponse({ success: true });
+                break;
+
             case 'reading_tutor_set_stress':
                 if (window.setReadingTutorStressMode) {
                     window.setReadingTutorStressMode(request.mode || 'none');
