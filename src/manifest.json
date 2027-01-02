@@ -55,6 +55,14 @@
         "http://localhost/*",
         "http://127.0.0.1/*"
       ]
+    },
+    {
+      "resources": [
+        "rltk/fonts/*.woff2"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ]
 }

@@ -43,6 +43,7 @@ In content scripts, generate forms with `window.generateForms` (in `content.js`)
 
 ## Scripts, packaging, and CI
 - `scripts/preflight-offscreen-resources.sh` downloads the language models, which are not committed. The exception is the tokenizer, a 13 MB DHFST file converted from GiellaLT's `.pmhfst`, which is committed; `scripts/update-hfst-rs.sh` regenerates it.
+- `docs/rltk/fonts/` holds the Shinel cursive font, built in its own repository (reynoldsnlp/shinel-font); to update it, copy that repository's `fonts/Shinel-Regular.woff2` and `OFL.txt` here. It is a web-accessible resource for every site, so pages RLTK annotates can load it.
 - `scripts/package_files.py` lists exactly what goes into the store zip. `scripts/package_extension.sh` builds the zip and fails if anything the extension loads is missing. `build_zip.sh` wraps both for releases, but it contacts the Chrome Web Store, so don't run it end to end.
 - CI (`.github/workflows/playwright.yml`) runs the tests in shards inside a prebuilt container image on ghcr.io. The image is rebuilt only when its inputs change (`scripts/ci-image-tag.sh`). If you add a tool or dependency that the tests need, update `.github/ci/Dockerfile`.
 - Releases: bumping `version` in `src/manifest.json` on main makes `.github/workflows/release.yml` publish a GitHub release `v<version>` with the store zip. It is built from the committed files (it does not run `sync-explanations.sh`) and does not upload to the Chrome Web Store.

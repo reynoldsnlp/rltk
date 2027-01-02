@@ -3,7 +3,7 @@
 //
 // The store package (scripts/package_files.py, used by build_zip.sh) holds only
 // git-tracked files plus the runtime models, and the store manifest exposes the
-// models only to the live website. No browser and no network needed.
+// models only to the live website (fonts go to every page RLTK annotates). No browser and no network needed.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -74,6 +74,9 @@ test.describe('Store package', () => {
     fs.copyFileSync(path.join(ROOT, 'src/manifest.json'), manifest);
     run('python3', ['scripts/prepare_store_manifest.py', manifest]);
     const resources = JSON.parse(fs.readFileSync(manifest, 'utf8')).web_accessible_resources;
-    expect(resources.map(r => r.matches)).toEqual([['https://reynoldsnlp.github.io/*']]);
+    expect(resources.map(r => [r.resources[0], r.matches])).toEqual([
+      ['rltk/resources/models/*.hfstol', ['https://reynoldsnlp.github.io/*']],
+      ['rltk/fonts/*.woff2', ['<all_urls>']],
+    ]);
   });
 });
